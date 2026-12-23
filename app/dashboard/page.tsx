@@ -232,8 +232,8 @@ export default function Dashboard(){
 
   useEffect(()=>{
     if(!user||loading||retryingAsset||autoRetryStarted.current)return;
-    const targetProject=projects.find(project=>project.project_assets.some(asset=>asset.file_name.toLowerCase()==="modèle alimenté ia.docx"&&asset.analysis?.status==="failed"));
-    const targetAsset=targetProject?.project_assets.find(asset=>asset.file_name.toLowerCase()==="modèle alimenté ia.docx"&&asset.analysis?.status==="failed");
+    const targetProject=projects.find(project=>project.project_assets.some(asset=>asset.file_name.toLowerCase()==="modèle alimenté ia.docx"&&(asset.analysis?.status==="failed"||asset.analysis?.status==="processing")));
+    const targetAsset=targetProject?.project_assets.find(asset=>asset.file_name.toLowerCase()==="modèle alimenté ia.docx"&&(asset.analysis?.status==="failed"||asset.analysis?.status==="processing"));
     if(!targetProject||!targetAsset)return;
     autoRetryStarted.current=true;
     setUploadPhase("classify");
