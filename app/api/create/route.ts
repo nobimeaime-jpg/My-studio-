@@ -9,24 +9,31 @@ export async function POST(request: Request) {
   try {
     const form = await request.formData();
     const image = form.get("reference");
+    const referenceText = String(form.get("referenceText") ?? "").trim();
+    const referenceImagesRaw = String(form.get("referenceImages") ?? "[]");
+    let referenceImages: string[] = [];
+    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((value): value is string => typeof value === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(value)).slice(0, 4); } catch { /* ignore malformed optional image list */ }
     const brief = String(form.get("brief") ?? "").trim();
     const category = String(form.get("category") ?? "Autre création graphique").trim();
     const analysis = String(form.get("analysis") ?? "").trim();
     const adjustments = String(form.get("adjustments") ?? "").trim();
 
-    if (!(image instanceof File)) return Response.json({ error: "Ajoutez d'abord votre visuel de référence." }, { status: 400 });
+    if (!(image instanceof File) && !referenceText) return Response.json({ error: "Ajoutez d'abord votre visuel ou document de référence." }, { status: 400 });
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
-    const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(image.type);
-    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md");
-    if (!supportedImage && !supportedDocument) return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
-    if (image.size > 12 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
+    const supportedImage = image instanceof File && ["image/jpeg", "image/png", "image/webp"].includes(image.type);
+    const supportedDocument = image instanceof File && (["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md"));
+    if (image instanceof File && !supportedImage && !supportedDocument) return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT, MD ou DOCX." }, { status: 415 });
+    if (image instanceof File && image.size > 12 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
 
-    const bytes = Buffer.from(await image.arrayBuffer());
-    const referencePart = supportedImage
-      ? { type: "file" as const, data: bytes, mediaType: image.type }
-      : image.type === "application/pdf"
-        ? { type: "file" as const, data: bytes, mediaType: "application/pdf" }
-        : { type: "text" as const, text: "\n\nCONTENU DU DOCUMENT FOURNI :\n" + bytes.toString("utf8") };
+    const referenceParts: Array<any> = [];
+    if (referenceText) referenceParts.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT WORD FOURNI :\n" + referenceText.slice(0, 250000) });
+    if (image instanceof File) {
+      const bytes = Buffer.from(await image.arrayBuffer());
+      if (supportedImage) referenceParts.push({ type: "file", data: bytes, mediaType: image.type });
+      else if (image.type === "application/pdf") referenceParts.push({ type: "file", data: bytes, mediaType: "application/pdf" });
+      else referenceParts.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT FOURNI :\n" + bytes.toString("utf8") });
+    }
+    for (const embeddedImage of referenceImages) referenceParts.push({ type: "image", image: embeddedImage });
 
     const prompt =
       "Tu es un directeur artistique et graphiste senior travaillant dans Photoshop et Illustrator. Crée maintenant un véritable visuel final, pas une description ni une maquette textuelle.\n\n" +
@@ -44,7 +51,7 @@ export async function POST(request: Request) {
 
     const result = await generateText({
       model: MODEL,
-      messages: [{ role: "user", content: [{ type: "text", text: prompt }, referencePart] }],
+      messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...referenceParts] }],
     });
 
     const generated = result.files.find((file) => file.mediaType.startsWith("image/"));
