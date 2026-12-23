@@ -104,7 +104,9 @@ export default function Dashboard(){
 
   const splitDetectedProjects=async(projectId:string,asset:{id:string;file_name:string;analysis?:any},summary:string,partialResults:string[])=>{
     if(!user||partialResults.length<2)return;
-    const response=await fetch("/api/split-projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({summary,partialResults})});
+    const {data:{session}}=await supabase.auth.getSession();
+    if(!session?.access_token)throw new Error("Session expirée. Reconnectez-vous pour organiser les projets.");
+    const response=await fetch("/api/split-projects",{method:"POST",headers:{"Content-Type":"application/json",authorization:"Bearer "+session.access_token},body:JSON.stringify({summary,partialResults})});
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||"Séparation des projets impossible.");
     const candidates=Array.isArray(result.projects)?result.projects:[];
