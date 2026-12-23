@@ -144,7 +144,7 @@ export default function Home() {
         const response=await fetch("/api/create",{method:"POST",body});
         const data=await response.json();
         if(!response.ok||!data.image)throw new Error(asset.title+" : "+(data.error||"création impossible"));
-        const nextAssets=[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...brandAssets.filter(item=>item.id!==asset.id)];\n        setBrandAssets(nextAssets);\n        await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:nextAssets});
+        completedAssets=[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...completedAssets.filter(item=>item.id!==asset.id)];\n        setBrandAssets(completedAssets);\n        await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:nextAssets});
       }
       setBrandBatchProgress("Identité visuelle complète créée.");
     }catch(e){setCreateError(e instanceof Error?e.message:"La création automatique de l'identité a été interrompue.");}
@@ -152,7 +152,7 @@ export default function Home() {
   };
   const approveLogo=()=>{if(createdImage){setApprovedLogoImage(createdImage);setBrandAssets([]);setHistoryError("");void createFullIdentity(createdImage);}};
 
-  const createBrandAsset=async(asset:{id:string;title:string;instruction:string})=>{
+  useEffect(()=>{\n    if(!activeProjectId||!approvedLogoImage||brandAssets.length>=6||brandAssetBusy||resumeStarted.current)return;\n    void createFullIdentity(approvedLogoImage,brandAssets);\n  },[activeProjectId,approvedLogoImage,brandAssets,brandAssetBusy]);\n\n  const createBrandAsset=async(asset:{id:string;title:string;instruction:string})=>{
     if(!approvedLogoImage||brandAssetBusy)return;
     setBrandAssetBusy(asset.id);setCreateError("");
     try{
