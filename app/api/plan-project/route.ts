@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     if (!response.ok) return Response.json({ error: payload?.error?.message || "Impossible de préparer le plan du projet." }, { status: response.status });
     const raw = payload?.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || "";
     const parsed = JSON.parse(raw.replace(/^```json\s*|\s*```$/g, ""));
-    const deliverables = Array.isArray(parsed.deliverables) ? parsed.deliverables.filter((item: any) => item && typeof item.id === "string" && typeof item.title === "string" && typeof item.instruction === "string").slice(0, 18) : [];
+    const deliverables = Array.isArray(parsed.deliverables) ? parsed.deliverables.filter((item: any) => item && typeof item.id === "string" && typeof item.title === "string" && typeof item.instruction === "string") : [];
     if (!deliverables.length) return Response.json({ error: "Le plan proposé ne contient aucun livrable exploitable." }, { status: 502 });
     return Response.json({ deliverables });
   } catch (error) {
