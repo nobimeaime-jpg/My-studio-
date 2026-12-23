@@ -6,9 +6,33 @@ const CATEGORIES = ["Identité visuelle", "Affiche & flyer", "Communication digi
 
 export async function POST(request: Request) {
   try {
-    const form = await request.formData();
-    const file = form.get("file");
-    if (!(file instanceof File)) return Response.json({ error: "Fichier manquant." }, { status: 400 });
+    let file: File;
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const input = await request.json();
+      const fileUrl = String(input?.fileUrl || "");
+      const fileName = String(input?.fileName || "reference");
+      const fileType = String(input?.fileType || "application/octet-stream");
+      const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!baseUrl) return Response.json({ error: "Configuration Supabase indisponible." }, { status: 503 });
+      let parsed: URL;
+      try { parsed = new URL(fileUrl); } catch { return Response.json({ error: "Lien de référence invalide." }, { status: 400 }); }
+      const base = new URL(baseUrl);
+      const storageHost = base.hostname.replace(".supabase.co", ".storage.supabase.co");
+      if (parsed.protocol !== "https:" || ![base.hostname, storageHost].includes(parsed.hostname) || !parsed.pathname.startsWith("/storage/v1/object/sign/")) {
+        return Response.json({ error: "Le lien de référence ne provient pas du stockage My Studio." }, { status: 400 });
+      }
+      const download = await fetch(parsed.toString(), { signal: AbortSignal.timeout(45000) });
+      if (!download.ok) return Response.json({ error: "Impossible de lire le fichier archivé dans le cloud." }, { status: 502 });
+      const bytes = await download.arrayBuffer();
+      if (bytes.byteLength > 30 * 1024 * 1024) return Response.json({ error: "Fichier supérieur à 30 Mo." }, { status: 413 });
+      file = new File([bytes], fileName, { type: fileType });
+    } else {
+      const form = await request.formData();
+      const uploaded = form.get("file");
+      if (!(uploaded instanceof File)) return Response.json({ error: "Fichier manquant." }, { status: 400 });
+      file = uploaded;
+    }
     if (file.size > 30 * 1024 * 1024) return Response.json({ error: "Fichier supérieur à 30 Mo." }, { status: 413 });
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
     if (!apiKey) return Response.json({ error: "Clé Gemini non configurée." }, { status: 503 });
