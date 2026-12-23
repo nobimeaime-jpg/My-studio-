@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     let referenceImages: string[] = [];
     try {
       const parsed = JSON.parse(referenceImagesRaw);
-      if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v)).slice(0, 4);
+      if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v));
     } catch {}
     const brief = String(form.get("brief") ?? "").trim();
     const category = String(form.get("category") ?? "Autre création graphique").trim();
