@@ -268,7 +268,9 @@ export default function Home() {
       const response=await fetch("/api/create",{method:"POST",body});
       const data=await response.json();
       if(!response.ok||!data.image)throw new Error(data.error||"Le support n’a pas été généré.");
-      setBrandAssets(current=>[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...current.filter(item=>item.id!==asset.id)]);
+      const nextAssets=[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...brandAssets.filter(item=>item.id!==asset.id)];
+      setBrandAssets(nextAssets);
+      await persistProjectSnapshot({approvedLogoImage,brandAssets:nextAssets});
     }catch(e){setCreateError(e instanceof Error?e.message:"Impossible de créer ce support.");}
     finally{setBrandAssetBusy("");}
   };
@@ -282,6 +284,7 @@ export default function Home() {
       const data=await response.json();
       if(!response.ok) throw new Error(data.error||"Une erreur est survenue.");
       setAnalysis(data.analysis||"Aucune analyse reçue.");
+      await persistProjectSnapshot({analysis:data.analysis||""});
     }catch(e){setError(e instanceof Error?e.message:"Impossible de lancer l'analyse.");}
     finally{setLoading(false);}
   };
@@ -296,6 +299,7 @@ export default function Home() {
       if(!response.ok) throw new Error(data.error||"La création a échoué.");
       if(!data.image) throw new Error("Aucun visuel n'a été retourné.");
       setCreatedImage(data.image);
+      await persistProjectSnapshot({createdImage:data.image});
     }catch(e){setCreateError(e instanceof Error?e.message:"Impossible de créer le visuel.");}
     finally{setCreating(false);}
   };
