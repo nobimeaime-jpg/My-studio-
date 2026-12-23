@@ -226,8 +226,8 @@ export default function Dashboard(){
           const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
           const classification:Classification={
             category:categories.length===1?categories[0]:categories.length>1?"Collection multi-supports":"Autre référence",
-            projectTitle:String(primary.projectTitle||file.name.replace(/\\.[^.]+$/,"")),
-            summary:parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
+            projectTitle:String(primary.projectTitle||file.name.replace(/\.[^.]+$/,"")),
+            summary:parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
             tags,visualDNA:parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
             model,imageCount,analyzedBatches:totalBatches,partialResults:[...partialResults]
           };
@@ -235,7 +235,7 @@ export default function Dashboard(){
           const {error:updateAssetError}=await supabase.from("project_assets").update({tags:["reference","archive",...classification.tags],analysis:{status:"completed",category:classification.category,projectTitle:classification.projectTitle,summary:classification.summary,visualDNA:classification.visualDNA,model:classification.model,imageCount,analyzedBatches:totalBatches,completedBatches:Array.from({length:totalBatches},(_,index)=>index),partialResults:[...partialResults],analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
           if(updateAssetError)throw updateAssetError;
           const detectedTitle=(projectTitle.trim()||classification.projectTitle||title).trim();
-          const titleKey=detectedTitle.toLocaleLowerCase("fr").replace(/\\s+/g," ");
+          const titleKey=detectedTitle.toLocaleLowerCase("fr").replace(/\s+/g," ");
           let targetProjectId=projectIdsByTitle.get(titleKey)||"";
           if(!targetProjectId){
             const {data:existing,error:existingError}=await supabase.from("creative_projects").select("id,title,category,summary").eq("owner_id",user.id).ilike("title",detectedTitle).limit(10);
@@ -326,7 +326,7 @@ export default function Dashboard(){
       const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim().length>0);
       const category=categories[0]||"Autre référence";
       const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
-      const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
+      const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
       const visualDNA=parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
       const classification={category,tags,summary,visualDNA,model:previous.model||"gemini-3.5-flash-lite",imageCount,analyzedBatches:totalBatches};
       const {error:updateError}=await supabase.from("project_assets").update({tags:["reference","archive",...tags],analysis:{status:"completed",...classification,completedBatches,partialResults:results,analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
