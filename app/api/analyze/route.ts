@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     const brief = String(form.get("brief") ?? "").trim();
     const category = String(form.get("category") ?? "Autre création graphique").trim();
 
-    if (!(image instanceof File) && !referenceText) {
+    if (!(image instanceof File) && !referenceText && referenceImages.length === 0) {
       return Response.json({ error: "Ajoutez un visuel ou un document de référence pour lancer son analyse." }, { status: 400 });
     }
     if (!brief || brief.length < 12) {
