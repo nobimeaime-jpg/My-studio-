@@ -109,7 +109,8 @@ export default function Home() {
   const [createError,setCreateError]=useState("");
   const [creating,setCreating]=useState(false);
   const [savedProjects,setSavedProjects]=useState<SavedProject[]>([]);
-  const [savedReferences,setSavedReferences]=useState<SavedReference[]>([]);\n  const [cloudProjects,setCloudProjects]=useState<CloudProject[]>([]);
+  const [savedReferences,setSavedReferences]=useState<SavedReference[]>([]);
+  const [cloudProjects,setCloudProjects]=useState<CloudProject[]>([]);
   const [saving,setSaving]=useState(false);
   const [activeProjectId,setActiveProjectId]=useState("");
   const [historyError,setHistoryError]=useState("");
