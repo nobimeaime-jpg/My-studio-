@@ -33,7 +33,7 @@ export default function Dashboard(){
   const [categoryFilter,setCategoryFilter]=useState("Toutes les catégories");
   const [search,setSearch]=useState("");
   const [error,setError]=useState("");
-  const fileInput=useRef<HTMLInputElement>(null);
+  const fileInput=useRef<HTMLInputElement>(null);\n  const autoRetryStarted=useRef(false);
 
   useEffect(()=>{
     supabase.auth.getSession().then(({data})=>{setUser(data.session?.user??null);setSessionReady(true);});
@@ -202,6 +202,17 @@ export default function Dashboard(){
       await loadProjects();
     }finally{setRetryingAsset(null);}
   };
+
+  useEffect(()=>{
+    if(!user||loading||retryingAsset||autoRetryStarted.current)return;
+    const targetProject=projects.find(project=>project.project_assets.some(asset=>asset.file_name.toLowerCase()==="modèle alimenté ia.docx"&&asset.analysis?.status==="failed"));
+    const targetAsset=targetProject?.project_assets.find(asset=>asset.file_name.toLowerCase()==="modèle alimenté ia.docx"&&asset.analysis?.status==="failed");
+    if(!targetProject||!targetAsset)return;
+    autoRetryStarted.current=true;
+    setUploadPhase("classify");
+    setUploadProgress("Reprise automatique de l’analyse du document Word archivé…");
+    void retryAnalysis(targetProject,targetAsset);
+  },[user,loading,retryingAsset,projects]);
 
   const reuse=async(asset:Asset)=>{
     setError("");
