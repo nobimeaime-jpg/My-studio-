@@ -228,7 +228,7 @@ export default function Home() {
       for(let index=0;index<deliverables.length;index++){
         const asset=deliverables[index];
         if(completedAssets.some(item=>item.id===asset.id))continue;
-        setBrandBatchProgress("Création du livrable "+(index+1)+"/"+deliverables.length+" — "+asset.title);
+        setBrandBatchProgress("Création du livrable — "+asset.title);
         const source=await dataToFile(logoData,"logo-valide-my-studio.png");
         const body=new FormData();
         body.append("reference",source);
