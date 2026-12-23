@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, ScanEye, FileImage, X, CheckCircle2, LoaderCircle, Copy, RotateCcw, Download, Image as ImageIcon, Save, History, Trash2 } from "lucide-react";
 
@@ -137,14 +137,14 @@ export default function Home() {
 
   const suggestedProjects=useMemo(()=>{
     const stop=new Set(["avec","pour","dans","une","des","les","sur","par","aux","est","sont","projet","faire","créer","creation","identité","visuelle","mon","mes","the","and"]);
-    const terms=brief.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").match(/[a-z0-9]{3,}/g)?.filter(word=>!stop.has(word))||[];
+    const terms=brief.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[a-z0-9]{3,}/g)?.filter(word=>!stop.has(word))||[];
     if(terms.length<2)return [];
     const items=[...savedProjects.map(project=>({id:project.id,title:project.name,category:project.category,brief:project.brief,summary:project.analysis,local:project,cloud:null as CloudProject|null})),
       ...cloudProjects.map(project=>({id:project.id,title:project.title,category:project.category,brief:project.brief,summary:project.summary,local:null as SavedProject|null,cloud:project}))];
     const unique=new Map<string,typeof items[number]>();
     for(const item of items)unique.set(item.id,item);
     return [...unique.values()].map(item=>{
-      const text=(item.title+" "+item.category+" "+item.brief+" "+(item.summary||"")).toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");
+      const text=(item.title+" "+item.category+" "+item.brief+" "+(item.summary||"")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
       const matches=terms.filter(term=>text.includes(term));
       return {...item,score:matches.length,matched:matches.slice(0,4)};
     }).filter(item=>item.score>=2).sort((a,b)=>b.score-a.score).slice(0,3);
