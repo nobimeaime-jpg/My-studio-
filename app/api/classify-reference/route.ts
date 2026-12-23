@@ -45,7 +45,7 @@ export async function POST(request: Request) {
       // Gemini reçoit le PDF complet : il peut examiner toutes les pages et les visuels intégrés.
       documentTextParts.push("Le PDF complet est joint. Examine toutes ses pages et toutes les images, pas seulement la première.");
       imageParts.push({mime_type:"application/pdf",data:Buffer.from(await file.arrayBuffer()).toString("base64")});
-    } else if (["image/png","image/jpeg","image/webp"].includes(file.type) || /\\.(png|jpe?g|webp)$/i.test(name)) {
+    } else if (["image/png","image/jpeg","image/webp"].includes(file.type) || /\.(png|jpe?g|webp)$/i.test(name)) {
       imageParts.push({mime_type:file.type|| (name.endsWith(".png")?"image/png":name.endsWith(".webp")?"image/webp":"image/jpeg"),data:Buffer.from(await file.arrayBuffer()).toString("base64")});
     } else if (name.endsWith(".docx")) {
       const mammoth = await import("mammoth");
@@ -53,17 +53,17 @@ export async function POST(request: Request) {
         convertImage:mammoth.images.imgElement(async image=>({src:"data:"+image.contentType+";base64,"+await image.read("base64")}))
       });
       const html = converted.value;
-      const text = html.replace(/<\\/(p|div|h[1-6]|li|tr)>/gi,"\\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/[ \\t]+/g," ").replace(/\\n{3,}/g,"\\n\\n").trim();
-      documentTextParts.push("CONTENU EXTRAIT DU DOCUMENT WORD :\\n"+text.slice(0,180000));
+      const text = html.replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
+      documentTextParts.push("CONTENU EXTRAIT DU DOCUMENT WORD :\n"+text.slice(0,180000));
       // Extraire chaque image intégrée, sans limite arbitraire de nombre ou de taille.
-      const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
+      const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
       for(const match of matches){
-        const found=match[1].match(/^data:(image\\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+        const found=match[1].match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
         if(found&&found[2]) imageParts.push({mime_type:found[1],data:found[2]});
       }
       documentTextParts.push("Nombre total d'images extraites du Word : "+imageParts.length+". Analyse chaque image fournie et tiens compte de chacune.");
     } else if(file.type.startsWith("text/")||name.endsWith(".md")){
-      documentTextParts.push("CONTENU DU DOCUMENT :\\n"+Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0,180000));
+      documentTextParts.push("CONTENU DU DOCUMENT :\n"+Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0,180000));
     } else {
       return Response.json({error:"Format non pris en charge pour le classement automatique."},{status:415});
     }
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
     const analyses:string[]=[];
     const totalBatches=Math.max(1,batches.length);
     for(let index=0;index<totalBatches;index++){
-      const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\\n"+documentTextParts.join("\\n")+"\\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
+      const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\n"+documentTextParts.join("\n")+"\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
       for(const image of batches[index]||[])parts.push({inline_data:{mime_type:image.mime_type,data:image.data}});
       const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
         method:"POST",headers:{"Content-Type":"application/json"},
@@ -107,9 +107,9 @@ export async function POST(request: Request) {
     return Response.json({
       category,
       projectTitle:String(primary.projectTitle||file.name.split(".").slice(0,-1).join(".")).slice(0,120),
-      summary:(summaries.join("\\n\\n")||String(primary.summary||"")).slice(0,12000),
+      summary:(summaries.join("\n\n")||String(primary.summary||"")).slice(0,12000),
       tags:allTags.length?allTags:(Array.isArray(primary.tags)?primary.tags:[]),
-      visualDNA:(visualDescriptions.join("\\n\\n")||String(primary.visualDNA||"")).slice(0,12000),
+      visualDNA:(visualDescriptions.join("\n\n")||String(primary.visualDNA||"")).slice(0,12000),
       imageCount:imageParts.length,
       analyzedBatches:totalBatches,
       model:MODEL
