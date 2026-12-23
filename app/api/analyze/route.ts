@@ -33,23 +33,29 @@ export async function POST(request: Request) {
     if (!brief || brief.length < 12) {
       return Response.json({ error: "Décrivez votre projet en au moins 12 caractères." }, { status: 400 });
     }
-    if (!["image/jpeg", "image/png", "image/webp"].includes(image.type)) {
-      return Response.json({ error: "Format non pris en charge. Utilisez JPG, PNG ou WEBP." }, { status: 415 });
+    const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(image.type);
+    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || /\\.md$/i.test(image.name);
+    if (!supportedImage && !supportedDocument) {
+      return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
     }
-    if (image.size > 8 * 1024 * 1024) {
-      return Response.json({ error: "L'image dépasse 8 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
+    if (image.size > 12 * 1024 * 1024) {
+      return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
     }
 
     const bytes = Buffer.from(await image.arrayBuffer());
-    const dataUrl = `data:${image.type};base64,${bytes.toString("base64")}`;
+    const referenceContent = supportedImage
+      ? { type: "image" as const, image: `data:${image.type};base64,${bytes.toString("base64")}` }
+      : image.type === "application/pdf"
+        ? { type: "file" as const, data: bytes, mediaType: "application/pdf" }
+        : { type: "text" as const, text: "\\n\\nCONTENU DU DOCUMENT DE RÉFÉRENCE :\\n" + bytes.toString("utf8") };
     const { text, usage } = await generateText({
       model: MODEL,
       system: SYSTEM_PROMPT,
       messages: [{
         role: "user",
         content: [
-          { type: "text", text: `CATÉGORIE : ${category}\n\nBRIEF DU CLIENT :\n${brief}\n\nAnalyse la référence visuelle jointe et construis un plan de reproduction fidèle adapté à ce brief.` },
-          { type: "image", image: dataUrl },
+          { type: "text", text: `CATÉGORIE : ${category}\n\nBRIEF DU CLIENT :\n${brief}\n\nAnalyse le fichier de référence joint (image ou document). S’il s’agit d’un document, identifie son contenu, sa structure, ses choix graphiques et les éléments à reprendre. Construis un plan de reproduction fidèle adapté à ce brief.` },
+          referenceContent,
         ],
       }],
       temperature: 0.35,
