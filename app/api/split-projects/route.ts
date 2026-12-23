@@ -6,7 +6,7 @@ export const maxDuration = 60;
 export async function POST(request: Request) {
   try {
     const authorization=request.headers.get("authorization")||"";
-    const token=authorization.replace(/^Bearer\\s+/i,"");
+    const token=authorization.replace(/^Bearer\s+/i,"");
     if(!token)return Response.json({error:"Connexion requise."},{status:401});
     const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
