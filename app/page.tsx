@@ -271,9 +271,7 @@ export default function Home() {
       body.set("referenceImages",JSON.stringify([...attached,approvedLogoImage]));
       body.append("category","Identité visuelle & logo");
       body.append("brief","IDENTITÉ DE MARQUE VALIDÉE — "+brief+". Concevoir le support suivant : "+asset.title+". "+asset.instruction+". Toutes les pages et images jointes forment un seul projet complet : étudier leurs liens et leur système graphique commun avant de concevoir le support. Utiliser le logo fourni en complément comme logo officiel, sans le modifier. Présenter un rendu professionnel de studio, réaliste et exploitable.");
-      body.append("analysis",analysis+"
-
-RÉFÉRENCE GLOBALE : exploiter tous les supports joints comme corpus de direction artistique, pas seulement le logo.");
+      body.append("analysis",analysis+"\n\nRÉFÉRENCE GLOBALE : exploiter tous les supports joints comme corpus de direction artistique, pas seulement le logo.");
       body.append("adjustments","Le logo joint est déjà validé. Ne pas le redessiner, ne pas changer ses couleurs, ses proportions ni sa typographie. Ne pas se limiter au logo : reprendre les codes communs des créations du projet source et construire un support cohérent avec l'ensemble de l'identité.");
       const response=await fetch("/api/create",{method:"POST",body});
       const data=await response.json();
