@@ -132,8 +132,9 @@ export default function Dashboard(){
         setUploadPhase("classify");
         setUploadProgress("Fichier enregistré. Gemini analyse et classe : "+file.name);
         try{
-          const body=new FormData();body.append("file",file);
-          const response=await fetch("/api/classify-reference",{method:"POST",body});
+          const {data:signed,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(path,600);
+          if(signedError||!signed?.signedUrl)throw signedError||new Error("Lien temporaire de lecture indisponible.");
+          const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:file.name,fileType:file.type||"application/octet-stream"})});
           const result=await response.json();
           if(!response.ok)throw new Error(result.error||"Classement automatique indisponible.");
           const classification=result as Classification;
