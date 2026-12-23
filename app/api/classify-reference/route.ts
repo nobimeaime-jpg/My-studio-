@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       const end=Math.min(totalBatches,offset+concurrency);
       const results=await Promise.all(Array.from({length:end-offset},async(_,slot)=>{
         const index=offset+slot;
-        const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\\n"+documentTextParts.join("\\n")+"\\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
+        const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\n"+documentTextParts.join("\n")+"\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
         for(const image of batches[index]||[])parts.push({inline_data:{mime_type:image.mime_type,data:image.data}});
         const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
           method:"POST",headers:{"Content-Type":"application/json"},
