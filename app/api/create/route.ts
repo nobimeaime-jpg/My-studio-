@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     if (!(image instanceof File)) return Response.json({ error: "Ajoutez d'abord votre visuel de référence." }, { status: 400 });
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(image.type);
-    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || /\\.md$/i.test(image.name);
+    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md");
     if (!supportedImage && !supportedDocument) return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
     if (image.size > 12 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
 
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       ? { type: "file" as const, data: bytes, mediaType: image.type }
       : image.type === "application/pdf"
         ? { type: "file" as const, data: bytes, mediaType: "application/pdf" }
-        : { type: "text" as const, text: "\\n\\nCONTENU DU DOCUMENT FOURNI :\\n" + bytes.toString("utf8") };
+        : { type: "text" as const, text: "\n\nCONTENU DU DOCUMENT FOURNI :\n" + bytes.toString("utf8") };
 
     const prompt =
       "Tu es un directeur artistique et graphiste senior travaillant dans Photoshop et Illustrator. Crée maintenant un véritable visuel final, pas une description ni une maquette textuelle.\n\n" +
