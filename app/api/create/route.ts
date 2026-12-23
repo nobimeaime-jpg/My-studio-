@@ -62,6 +62,46 @@ export async function POST(request: Request) {
 
     parts.unshift({ text: prompt });
 
+    const openAIKey = process.env.OPENAI_API_KEY;
+    if (openAIKey) {
+      try {
+        const imageInputs: string[] = [];
+        if (image instanceof File && image.type.startsWith("image/") && image.size <= 15 * 1024 * 1024) {
+          const bytes = Buffer.from(await image.arrayBuffer());
+          imageInputs.push("data:" + image.type + ";base64," + bytes.toString("base64"));
+        }
+        for (const dataUrl of referenceImages) {
+          if (imageInputs.length >= 16) break;
+          if (dataUrl.length <= 20 * 1024 * 1024) imageInputs.push(dataUrl);
+        }
+        const openAIModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare";
+        const endpoint = imageInputs.length ? "edits" : "generations";
+        const openAIBody: Record<string, unknown> = {
+          model: openAIModel, prompt, n: 1, size: "auto", quality: "high", output_format: "png"
+        };
+        if (imageInputs.length) openAIBody.images = imageInputs.map(image_url => ({ image_url }));
+        const openAIResponse = await fetch("https://api.openai.com/v1/images/" + endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + openAIKey },
+          body: JSON.stringify(openAIBody),
+          signal: AbortSignal.timeout(55000)
+        });
+        const openAIPayload = await openAIResponse.json().catch(() => ({}));
+        const encoded = openAIPayload?.data?.[0]?.b64_json;
+        if (openAIResponse.ok && encoded) {
+          return Response.json({
+            image: "data:image/png;base64," + encoded,
+            mediaType: "image/png",
+            note: "Visuel généré avec le moteur OpenAI.",
+            model: openAIModel,
+            provider: "OpenAI"
+          });
+        }
+      } catch (openAIError) {
+        console.error("My Studio OpenAI image fallback error:", openAIError);
+      }
+    }
+
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -74,24 +114,31 @@ export async function POST(request: Request) {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const apiMessage = payload?.error?.message || "Gemini n'a pas pu créer l'image.";
-      if (response.status === 429 || /quota|resource exhausted|billing/i.test(apiMessage)) return Response.json({ error: "Le quota Gemini est épuisé ou la facturation n'est pas activée pour la génération d'images. Vérifiez les limites de votre clé Google AI Studio. Détail : " + apiMessage }, { status: 429 });
-      if (response.status === 400) return Response.json({ error: "Gemini a refusé le fichier ou les consignes. Essayez une référence plus légère. Détail : " + apiMessage }, { status: 400 });
-      return Response.json({ error: "Erreur Gemini : " + apiMessage }, { status: 502 });
+      if (response.status === 429 || /quota|resource exhausted|billing/i.test(apiMessage)) {
+        return Response.json({
+          error: openAIKey
+            ? "Aucun moteur d’image n’est actuellement disponible. Le quota Gemini est épuisé et le moteur de secours OpenAI n’a pas pu répondre. Vérifiez la facturation et les limites des fournisseurs avant de relancer."
+            : "Le quota de génération d’images Gemini est épuisé pour cette clé. Aucun visuel n’a été créé. Configurez un moteur d’image avec un quota actif, puis réessayez.",
+          code: "IMAGE_PROVIDER_QUOTA",
+          retryable: true
+        }, { status: 503 });
+      }
+      if (response.status === 400) return Response.json({ error: "Le fichier de référence ou les consignes ne sont pas acceptés. Essayez une référence plus légère.", code: "INVALID_REFERENCE" }, { status: 400 });
+      return Response.json({ error: "Le service de génération n’a pas pu traiter cette demande. Aucun visuel n’a été créé.", code: "IMAGE_PROVIDER_ERROR" }, { status: 502 });
     }
 
     const responseParts = payload?.candidates?.[0]?.content?.parts || [];
     const generated = responseParts.find((part: any) => part?.inlineData?.data || part?.inline_data?.data);
     const imageData = generated?.inlineData || generated?.inline_data;
     if (!imageData?.data) {
-      const explanation = responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\n");
-      return Response.json({ error: explanation || "Gemini n'a retourné aucune image. Réessayez avec une consigne plus précise." }, { status: 502 });
+      return Response.json({ error: "Le moteur n’a retourné aucun fichier image. Aucun visuel n’a été enregistré. Vous pouvez réessayer avec un brief plus précis.", code: "NO_IMAGE_RETURNED" }, { status: 502 });
     }
 
     const mediaType = imageData.mimeType || imageData.mime_type || "image/png";
     return Response.json({
       image: "data:" + mediaType + ";base64," + imageData.data,
       mediaType,
-      note: responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\n"),
+      note: responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\\n"),
       model: MODEL,
       provider: "Gemini"
     });
