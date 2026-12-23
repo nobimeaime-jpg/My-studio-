@@ -16,17 +16,25 @@ export async function POST(request: Request) {
 
     if (!(image instanceof File)) return Response.json({ error: "Ajoutez d'abord votre visuel de référence." }, { status: 400 });
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
-    if (!["image/jpeg", "image/png", "image/webp"].includes(image.type)) return Response.json({ error: "Format non pris en charge. Utilisez JPG, PNG ou WEBP." }, { status: 415 });
-    if (image.size > 8 * 1024 * 1024) return Response.json({ error: "L'image dépasse 8 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
+    const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(image.type);
+    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || /\\.md$/i.test(image.name);
+    if (!supportedImage && !supportedDocument) return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
+    if (image.size > 12 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
 
     const bytes = Buffer.from(await image.arrayBuffer());
+    const referencePart = supportedImage
+      ? { type: "file" as const, data: bytes, mediaType: image.type }
+      : image.type === "application/pdf"
+        ? { type: "file" as const, data: bytes, mediaType: "application/pdf" }
+        : { type: "text" as const, text: "\\n\\nCONTENU DU DOCUMENT FOURNI :\\n" + bytes.toString("utf8") };
+
     const prompt =
       "Tu es un directeur artistique et graphiste senior travaillant dans Photoshop et Illustrator. Crée maintenant un véritable visuel final, pas une description ni une maquette textuelle.\n\n" +
       "CATÉGORIE : " + category + "\n\nBRIEF À INTÉGRER :\n" + brief + "\n\n" +
       (analysis ? "ANALYSE DE LA RÉFÉRENCE À RESPECTER :\n" + analysis + "\n\n" : "") +
       "AJUSTEMENTS EXPLICITES :\n" + (adjustments || "Aucun ajustement supplémentaire.") + "\n\n" +
       "INSTRUCTIONS PRIORITAIRES :\n" +
-      "- Utilise l'image jointe comme référence visuelle principale et reproduis fidèlement son langage graphique : composition, hiérarchie, placement, proportions, rythme, palette, style typographique, superpositions, cadres, formes, lumière, textures et détails distinctifs.\n" +
+      "- Utilise le fichier joint comme référence principale. S’il s’agit d’une image, reproduis fidèlement son langage graphique : composition, hiérarchie, placement, proportions, rythme, palette, typographie, superpositions, formes, lumière et textures. S’il s’agit d’un document, exploite sa direction artistique, son contenu et sa structure sans inventer d’informations.\n" +
       "- Adapte uniquement les contenus nécessaires au nouveau brief. Ne réinvente pas la direction artistique et ne remplace pas la composition par une mise en page générique.\n" +
       "- Conserve les caractéristiques qui font l'identité du modèle. Les changements explicitement demandés priment uniquement sur les éléments concernés.\n" +
       "- Crée un rendu professionnel, réaliste, propre, net et cohérent, comparable à un travail abouti de studio graphique.\n" +
@@ -36,7 +44,7 @@ export async function POST(request: Request) {
 
     const result = await generateText({
       model: MODEL,
-      messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "file", data: bytes, mediaType: image.type }] }],
+      messages: [{ role: "user", content: [{ type: "text", text: prompt }, referencePart] }],
     });
 
     const generated = result.files.find((file) => file.mediaType.startsWith("image/"));
