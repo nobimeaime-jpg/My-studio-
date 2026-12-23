@@ -181,8 +181,7 @@ export default function Home() {
     setSaving(true);setHistoryError("");
     try{
       const id=activeProjectId||crypto.randomUUID();
-      const project:SavedProject={id,name:brief.trim().split("
-")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
+      const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
       await putProject(project);setActiveProjectId(id);setSavedProjects(await listProjects());
       const cloud=await syncProjectToCloud(project);
       if(cloud.error)setHistoryError("Projet enregistré localement ; synchronisation cloud en échec : "+cloud.error);
@@ -205,8 +204,7 @@ export default function Home() {
     if(!reference)return "";
     const id=activeProjectId||crypto.randomUUID();
     setActiveProjectId(id);
-    const snapshot:SavedProject={id,name:brief.trim().split("
-")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
+    const snapshot:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
     await putProject(snapshot);
     setSavedProjects(await listProjects());
     const cloud=await syncProjectToCloud(snapshot);
