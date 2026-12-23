@@ -84,7 +84,93 @@ export async function POST(request: Request) {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + openAIKey },
           body: JSON.stringify(openAIBody),
-          signal: AbortSignal.timeout(55000)
+          export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const MODEL = "gemini-3.1-flash-image";
+
+export async function POST(request: Request) {
+  try {
+    const form = await request.formData();
+    const image = form.get("reference");
+    const referenceText = String(form.get("referenceText") ?? "").trim();
+    const referenceImagesRaw = String(form.get("referenceImages") ?? "[]");
+    let referenceImages: string[] = [];
+    try {
+      const parsed = JSON.parse(referenceImagesRaw);
+      if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v));
+    } catch {}
+    const brief = String(form.get("brief") ?? "").trim();
+    const category = String(form.get("category") ?? "Autre création graphique").trim();
+    const analysis = String(form.get("analysis") ?? "").trim();
+    const adjustments = String(form.get("adjustments") ?? "").trim();
+
+    if (!(image instanceof File) && !referenceText && referenceImages.length === 0) return Response.json({ error: "Ajoutez d'abord votre visuel ou document de référence." }, { status: 400 });
+    if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
+
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
+    if (!apiKey && !process.env.OPENAI_API_KEY) return Response.json({ error: "Aucun moteur d’image n’est configuré. Ajoutez une clé API valide dans les variables Vercel." }, { status: 503 });
+
+    const parts: Array<Record<string, unknown>> = [];
+    if (referenceText) parts.push({ text: "CONTENU DU DOCUMENT WORD FOURNI :\n" + referenceText.slice(0, 250000) });
+    if (image instanceof File) {
+      if (image.size > 30 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 30 Mo." }, { status: 413 });
+      const bytes = Buffer.from(await image.arrayBuffer());
+      if (["image/jpeg", "image/png", "image/webp"].includes(image.type)) {
+        parts.push({ inline_data: { mime_type: image.type, data: bytes.toString("base64") } });
+      } else if (image.type === "application/pdf") {
+        parts.push({ inline_data: { mime_type: "application/pdf", data: bytes.toString("base64") } });
+      } else if (image.type.startsWith("text/") || image.name.toLowerCase().endsWith(".md")) {
+        parts.push({ text: "CONTENU DU DOCUMENT FOURNI :\n" + bytes.toString("utf8").slice(0, 250000) });
+      } else {
+        return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT, MD ou DOCX." }, { status: 415 });
+      }
+    }
+    for (const dataUrl of referenceImages) {
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+      if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+    }
+
+    const prompt =
+      "Tu es un directeur artistique et graphiste senior d’un studio professionnel, expert Photoshop et Illustrator. Conçois un véritable livrable de communication graphique final, pas une illustration décorative, pas un dessin isolé et pas une simple image d’ambiance.\n\n" +
+      "CATÉGORIE : " + category + "\n\nBRIEF À INTÉGRER :\n" + brief + "\n\n" +
+      (analysis ? "ANALYSE DE LA RÉFÉRENCE À RESPECTER :\n" + analysis + "\n\n" : "") +
+      "AJUSTEMENTS EXPLICITES :\n" + (adjustments || "Aucun ajustement supplémentaire.") + "\n\n" +
+      "INSTRUCTIONS PRIORITAIRES :\n" +
+      "- Considère TOUS les documents, pages et visuels joints comme les pièces d'un même dossier de référence. Analyse leurs relations et leur cohérence d'ensemble avant de créer : logo, affiches, papeterie, packaging, publications, signalétique et autres supports peuvent exprimer une seule identité. Ne traite pas chaque image comme une inspiration indépendante.\n" +
+      "- Identifie les invariants communs du projet complet : palette, typographies, grilles, formes, motifs, iconographie, style photographique, hiérarchie, ton et règles de composition. Distingue ces règles des éléments propres à un support particulier.\n" +
+      "- Pour le livrable demandé, applique d'abord les codes communs du projet, puis adapte seulement les éléments spécifiques au support. Si plusieurs créations jointes se contredisent, privilégie les codes récurrents plutôt que de mélanger arbitrairement les styles.\n" +
+      "- Adapte uniquement les contenus nécessaires au nouveau brief. Ne réinvente pas la direction artistique et ne remplace pas la composition par une mise en page générique.\n" +
+      "- Construis une vraie composition de design graphique : format adapté, grille, hiérarchie typographique, titres et textes lisibles, blocs d’informations organisés, images intégrées avec intention, marges et alignements maîtrisés, contraste contrôlé et finitions professionnelles.\n" +
+      "- Respecte exactement les noms, textes et informations fournis. N'ajoute aucun texte, logo, chiffre ou marque inventés. Si un texte exact ne peut pas être rendu correctement, privilégie une zone propre plutôt qu'un faux texte illisible.\n" +
+      "- Ne déforme pas les personnes, visages, produits ou objets. N'ajoute pas d'éléments non demandés.\n" +
+      "- Pour une affiche, compose l’affiche entière. Pour une identité visuelle, présente un système de marque cohérent et exploitable, pas seulement un symbole isolé. N’ajoute pas de mockup 3D si ce n’est pas demandé. Respecte le format et le rapport visuel de la référence lorsque c’est pertinent. Retourne un véritable livrable graphique.";
+
+    parts.unshift({ text: prompt });
+
+    const openAIKey = process.env.OPENAI_API_KEY;
+    if (openAIKey) {
+      try {
+        const imageInputs: string[] = [];
+        if (image instanceof File && image.type.startsWith("image/") && image.size <= 15 * 1024 * 1024) {
+          const bytes = Buffer.from(await image.arrayBuffer());
+          imageInputs.push("data:" + image.type + ";base64," + bytes.toString("base64"));
+        }
+        for (const dataUrl of referenceImages) {
+          if (imageInputs.length >= 16) break;
+          if (dataUrl.length <= 20 * 1024 * 1024) imageInputs.push(dataUrl);
+        }
+        const openAIModel = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare";
+        const endpoint = imageInputs.length ? "edits" : "generations";
+        const openAIBody: Record<string, unknown> = {
+          model: openAIModel, prompt, n: 1, size: "auto", quality: "high", output_format: "png"
+        };
+        if (imageInputs.length) openAIBody.images = imageInputs.map(image_url => ({ image_url }));
+        const openAIResponse = await fetch("https://api.openai.com/v1/images/" + endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + openAIKey },
+          body: JSON.stringify(openAIBody),
+          signal: AbortSignal.timeout(35000)
         });
         const openAIPayload = await openAIResponse.json().catch(() => ({}));
         const encoded = openAIPayload?.data?.[0]?.b64_json;
@@ -111,7 +197,7 @@ export async function POST(request: Request) {
         contents: [{ role: "user", parts }],
         generationConfig: { responseModalities: ["TEXT", "IMAGE"], temperature: 0.7 }
       }),
-      signal: AbortSignal.timeout(55000)
+      signal: AbortSignal.timeout(20000)
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
