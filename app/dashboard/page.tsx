@@ -33,7 +33,8 @@ export default function Dashboard(){
   const [categoryFilter,setCategoryFilter]=useState("Toutes les catégories");
   const [search,setSearch]=useState("");
   const [error,setError]=useState("");
-  const fileInput=useRef<HTMLInputElement>(null);\n  const autoRetryStarted=useRef(false);
+  const fileInput=useRef<HTMLInputElement>(null);
+  const autoRetryStarted=useRef(false);
 
   useEffect(()=>{
     supabase.auth.getSession().then(({data})=>{setUser(data.session?.user??null);setSessionReady(true);});
