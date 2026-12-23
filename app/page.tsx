@@ -28,11 +28,11 @@ export default function Home() {
     finally{setLoading(false);}
   };
 
-  const create=async()=>{
-    if(!reference||!brief.trim()) return;
+  const create=async(source:File|null=reference)=>{
+    if(!source||!brief.trim()) return;
     setCreating(true);setCreateError("");setCreatedImage("");
     try{
-      const body=new FormData();body.append("reference",reference);body.append("brief",brief);body.append("category",category);body.append("analysis",analysis);body.append("adjustments",adjustments);
+      const body=new FormData();body.append("reference",source);body.append("brief",brief);body.append("category",category);body.append("analysis",analysis);body.append("adjustments",adjustments);
       const response=await fetch("/api/create",{method:"POST",body});
       const data=await response.json();
       if(!response.ok) throw new Error(data.error||"La création a échoué.");
@@ -40,6 +40,16 @@ export default function Home() {
       setCreatedImage(data.image);
     }catch(e){setCreateError(e instanceof Error?e.message:"Impossible de créer le visuel.");}
     finally{setCreating(false);}
+  };
+
+  const refine=async()=>{
+    if(!createdImage) return;
+    try{
+      const blob=await (await fetch(createdImage)).blob();
+      const extension=blob.type.includes("jpeg")?"jpg":(blob.type.split("/")[1]||"png");
+      const source=new File([blob],"my-studio-proposition."+extension,{type:blob.type||"image/png"});
+      await create(source);
+    }catch{setCreateError("Impossible de récupérer le visuel précédent pour le retoucher.");}
   };
 
   return <main className="shell">
@@ -57,7 +67,7 @@ export default function Home() {
           <button className="create-button" disabled={!reference||brief.trim().length<12||creating} onClick={create}>{creating?<><LoaderCircle className="spin" size={17}/> Création du visuel en cours…</>:<><WandSparkles size={17}/> Créer ma proposition graphique <ArrowUpRight size={18}/></>}</button>
           <p className="creation-note">La création utilise des crédits AI Gateway selon le modèle et la génération. Aucun visuel n'est généré automatiquement sans votre clic.</p>
           {createError&&<div className="error-box"><b>Création non disponible</b><span>{createError}</span></div>}
-          {createdImage&&<div className="generated-result"><div className="result-head"><div><div className="section-kicker">PROPOSITION GÉNÉRÉE</div><h2>Votre création My Studio</h2></div><a className="download-button" href={createdImage} download="my-studio-creation.png"><Download size={15}/> Télécharger</a></div><div className="generated-frame"><img src={createdImage} alt="Proposition graphique créée par My Studio"/></div><button className="reset-button" onClick={create}><RotateCcw size={14}/> Générer une autre proposition</button></div>}
+          {createdImage&&<div className="generated-result"><div className="result-head"><div><div className="section-kicker">PROPOSITION GÉNÉRÉE</div><h2>Votre création My Studio</h2></div><a className="download-button" href={createdImage} download="my-studio-creation.png"><Download size={15}/> Télécharger</a></div><div className="generated-frame"><img src={createdImage} alt="Proposition graphique créée par My Studio"/></div><div className="generated-actions"><button className="reset-button" onClick={refine}><WandSparkles size={14}/> Retoucher cette proposition</button><button className="reset-button" onClick={()=>create(reference)}><RotateCcw size={14}/> Générer une autre proposition</button></div></div>}
         </section>
         <button className="reset-button project-reset" onClick={()=>{setAnalysis("");setCreatedImage("");setError("");setCreateError("");setAdjustments("");setBrief("");setReference(null);}}> <RotateCcw size={14}/> Réinitialiser le projet</button>
       </div>
