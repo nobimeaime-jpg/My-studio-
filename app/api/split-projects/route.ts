@@ -1,8 +1,19 @@
+import { createClient } from "@supabase/supabase-js";
+
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
+    const authorization=request.headers.get("authorization")||"";
+    const token=authorization.replace(/^Bearer\\s+/i,"");
+    if(!token)return Response.json({error:"Connexion requise."},{status:401});
+    const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if(!supabaseUrl||!supabaseKey)return Response.json({error:"Configuration Supabase indisponible."},{status:503});
+    const supabase=createClient(supabaseUrl,supabaseKey);
+    const {data:{user},error:authError}=await supabase.auth.getUser(token);
+    if(authError||!user)return Response.json({error:"Session invalide. Reconnectez-vous."},{status:401});
     const input = await request.json();
     const summary = String(input?.summary || "").slice(0, 18000);
     const rawBatches = Array.isArray(input?.partialResults) ? input.partialResults : [];
