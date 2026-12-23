@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { ArrowLeft, ArrowUpRight, Aperture, Archive, CloudUpload, FileImage, FolderOpen, Image as ImageIcon, LoaderCircle, LogOut, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Aperture, Archive, CloudUpload, FileImage, FolderOpen, Image as ImageIcon, LoaderCircle, LogOut, Plus, Search, Trash2, Tags, CheckCircle2, AlertCircle } from "lucide-react";
+import { Upload } from "tus-js-client";
 
-type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; };
-type Project = { id:string; title:string; status:string; created_at:string; project_assets:Asset[] };
+type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; tags:string[]; analysis:any };
+type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; project_assets:Asset[] };
+type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string };
+const CATEGORIES=["Toutes les catégories","Identité visuelle","Affiche & flyer","Communication digitale","Packaging & étiquettes","Édition & document","Signalétique & enseigne","Photographie & retouche","Illustration","Publicité & campagne","Présentation & portfolio","Typographie & logo","Autre référence","À classer"];
 const MAX_FILE = 30 * 1024 * 1024;
 const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
 
@@ -23,7 +26,10 @@ export default function Dashboard(){
   const [loading,setLoading]=useState(false);
   const [uploading,setUploading]=useState(false);
   const [uploadProgress,setUploadProgress]=useState("");
+  const [uploadPercent,setUploadPercent]=useState(0);
+  const [uploadPhase,setUploadPhase]=useState<"idle"|"upload"|"classify"|"done">("idle");
   const [projectTitle,setProjectTitle]=useState("");
+  const [categoryFilter,setCategoryFilter]=useState("Toutes les catégories");
   const [search,setSearch]=useState("");
   const [error,setError]=useState("");
   const fileInput=useRef<HTMLInputElement>(null);
@@ -37,7 +43,7 @@ export default function Dashboard(){
   const loadProjects=useCallback(async()=>{
     if(!user)return;
     setLoading(true);setError("");
-    const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,status,created_at,project_assets(id,file_name,file_size,mime_type,storage_path,created_at)").eq("owner_id",user.id).order("created_at",{ascending:false});
+    const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,category,summary,status,created_at,project_assets(id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis)").eq("owner_id",user.id).order("created_at",{ascending:false});
     if(queryError)setError("Impossible de charger la bibliothèque : "+queryError.message);
     else setProjects((data||[]) as Project[]);
     setLoading(false);
@@ -46,7 +52,7 @@ export default function Dashboard(){
   useEffect(()=>{if(user)void loadProjects();else setProjects([]);},[user,loadProjects]);
 
   const totals=useMemo(()=>({projects:projects.length,assets:projects.reduce((n,p)=>n+(p.project_assets?.length||0),0)}),[projects]);
-  const visible=useMemo(()=>projects.filter(p=>(p.title+" "+p.project_assets.map(a=>a.file_name).join(" ")).toLowerCase().includes(search.toLowerCase())),[projects,search]);
+  const visible=useMemo(()=>projects.filter(p=>(categoryFilter==="Toutes les catégories"||p.category===categoryFilter)&&(p.title+" "+p.category+" "+(p.summary||"")+" "+p.project_assets.map(a=>a.file_name+" "+(a.tags||[]).join(" ")).join(" ")).toLowerCase().includes(search.toLowerCase())),[projects,search,categoryFilter]);
 
   const authenticate=async()=>{
     setAuthBusy(true);setAuthMessage("");setError("");
@@ -65,31 +71,97 @@ export default function Dashboard(){
     if(!files||!user||!files.length)return;
     const selected=Array.from(files);
     const invalid=selected.find(f=>f.size>MAX_FILE);
-    if(invalid){setError(invalid.name+" dépasse la limite de 50 Mo.");return;}
-    setUploading(true);setError("");setUploadProgress("Création du projet de référence…");
+    if(invalid){setError(invalid.name+" dépasse la limite de 30 Mo.");return;}
+    const totalBytes=selected.reduce((sum,file)=>sum+file.size,0);
+    let completedBytes=0;
     let projectId:string|undefined;
+    let savedCount=0;
+    setUploading(true);setError("");setUploadPercent(0);setUploadPhase("upload");
+    setUploadProgress("Préparation de votre dossier de références…");
     try{
-      const title=projectTitle.trim()||selected[0].name.replace(/\.[^.]+$/,"")+(selected.length>1?" et autres":"");
-      const {data:project,error:projectError}=await supabase.from("creative_projects").insert({owner_id:user.id,title,brief:"",workflow_mode:"both_auto",status:"archived"}).select("id").single();
+      const title=projectTitle.trim()||selected[0].name.split(".").slice(0,-1).join(".")+(selected.length>1?" — collection":"");
+      const {data:project,error:projectError}=await supabase.from("creative_projects").insert({owner_id:user.id,title,brief:"",workflow_mode:"both_auto",status:"archived",category:"À classer",summary:"Analyse automatique en attente."}).select("id").single();
       if(projectError||!project)throw projectError||new Error("Projet non créé.");
       projectId=project.id;
+      const {data:{session}}=await supabase.auth.getSession();
+      if(!session?.access_token)throw new Error("Votre session a expiré. Reconnectez-vous.");
+      const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL!;
+      const apiKey=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
+      const parsedUrl=new URL(supabaseUrl);
+      const storageHost=parsedUrl.hostname.replace(".supabase.co",".storage.supabase.co");
+      const tusEndpoint=parsedUrl.protocol+"//"+storageHost+"/storage/v1/upload/resumable";
+      const classifications:Classification[]=[];
       for(let i=0;i<selected.length;i++){
         const file=selected[i];
-        setUploadProgress("Enregistrement "+(i+1)+"/"+selected.length+" — "+file.name);
+        setUploadPhase("upload");
+        setUploadProgress("Envoi du fichier "+(i+1)+"/"+selected.length+" : "+file.name);
         const safeName=file.name.replace(/[^a-zA-Z0-9._-]+/g,"-");
         const path=user.id+"/"+project.id+"/"+crypto.randomUUID()+"-"+safeName;
-        const {error:storageError}=await supabase.storage.from("studio-assets").upload(path,file,{contentType:file.type||"application/octet-stream",upsert:false});
-        if(storageError)throw storageError;
-        const {error:assetError}=await supabase.from("project_assets").insert({project_id:project.id,owner_id:user.id,asset_role:"reference",file_name:file.name,storage_path:path,mime_type:file.type||"application/octet-stream",file_size:file.size,tags:["reference","archive"]});
-        if(assetError){await supabase.storage.from("studio-assets").remove([path]);throw assetError;}
+        await new Promise<void>((resolve,reject)=>{
+          const upload=new Upload(file,{
+            endpoint:tusEndpoint,
+            retryDelays:[0,2000,5000,10000,20000],
+            headers:{authorization:"Bearer "+session.access_token,apikey:apiKey},
+            metadata:{bucketName:"studio-assets",objectName:path,contentType:file.type||"application/octet-stream",cacheControl:"3600"},
+            uploadDataDuringCreation:true,
+            removeFingerprintOnSuccess:true,
+            chunkSize:6*1024*1024,
+            onError:(uploadError)=>reject(uploadError),
+            onProgress:(bytesUploaded)=>{
+              const percent=totalBytes?Math.min(99,Math.round(((completedBytes+bytesUploaded)/totalBytes)*100)):0;
+              setUploadPercent(percent);
+              setUploadProgress("Envoi "+(i+1)+"/"+selected.length+" · "+file.name+" · "+percent+" %");
+            },
+            onSuccess:()=>resolve()
+          });
+          upload.findPreviousUploads().then(previous=>{
+            if(previous.length)upload.resumeFromPreviousUpload(previous[0]);
+            upload.start();
+          }).catch(reject);
+        });
+        completedBytes+=file.size;
+        setUploadPercent(totalBytes?Math.round((completedBytes/totalBytes)*100):100);
+        const {data:asset,error:assetError}=await supabase.from("project_assets").insert({project_id:project.id,owner_id:user.id,asset_role:"reference",file_name:file.name,storage_path:path,mime_type:file.type||"application/octet-stream",file_size:file.size,tags:["reference","archive","analyse-en-cours"],analysis:{status:"pending"}}).select("id").single();
+        if(assetError||!asset)throw assetError||new Error("Fichier envoyé mais fiche de référence non créée.");
+        savedCount++;
+        setUploadPhase("classify");
+        setUploadProgress("Fichier enregistré. Gemini analyse et classe : "+file.name);
+        try{
+          const body=new FormData();body.append("file",file);
+          const response=await fetch("/api/classify-reference",{method:"POST",body});
+          const result=await response.json();
+          if(!response.ok)throw new Error(result.error||"Classement automatique indisponible.");
+          const classification=result as Classification;
+          classifications.push(classification);
+          const {error:updateAssetError}=await supabase.from("project_assets").update({tags:["reference","archive",...classification.tags],analysis:{status:"completed",category:classification.category,summary:classification.summary,visualDNA:classification.visualDNA,model:classification.model}}).eq("id",asset.id);
+          if(updateAssetError)throw updateAssetError;
+          const categories=[...new Set(classifications.map(item=>item.category))];
+          const projectCategory=categories.length===1?categories[0]:"Collection multi-supports";
+          const summary=classifications.map(item=>item.summary).filter(Boolean).join("\n\n").slice(0,2500);
+          const newTitle=projectTitle.trim()||classification.projectTitle;
+          await supabase.from("creative_projects").update({title:selected.length===1?newTitle:title,category:projectCategory,summary}).eq("id",project.id);
+          setUploadProgress("Classé : "+classification.category+" · "+file.name);
+        }catch(classificationError){
+          const message=classificationError instanceof Error?classificationError.message:"Analyse non disponible.";
+          await supabase.from("project_assets").update({tags:["reference","archive","a-classer"],analysis:{status:"failed",error:message}}).eq("id",asset.id);
+          await supabase.from("creative_projects").update({category:"À classer",summary:"Fichier archivé. Classement automatique à relancer : "+message}).eq("id",project.id);
+          setError("Le fichier est bien enregistré, mais Gemini n’a pas pu le classer : "+message);
+        }
       }
-      setProjectTitle("");setUploadProgress("Référence(s) ajoutée(s) à la bibliothèque cloud.");
+      setUploadPercent(100);setUploadPhase("done");
+      setUploadProgress(savedCount+" fichier(s) enregistré(s) dans la bibliothèque. Classement terminé ou à relancer pour les fichiers en erreur.");
+      setProjectTitle("");
       await loadProjects();
     }catch(e){
-      if(projectId)await supabase.from("creative_projects").delete().eq("id",projectId);
-      setError(e instanceof Error?e.message:"Échec de l'import des références.");
-      setUploadProgress("");
-    }finally{setUploading(false);if(fileInput.current)fileInput.current.value="";}
+      const message=e instanceof Error?e.message:"Échec de l'import.";
+      setError(message+(savedCount?" Les fichiers déjà enregistrés sont conservés dans la bibliothèque.":""));
+      setUploadProgress(savedCount?savedCount+" fichier(s) déjà enregistré(s).":"Import interrompu.");
+      if(projectId&&savedCount===0)await supabase.from("creative_projects").delete().eq("id",projectId);
+      await loadProjects();
+    }finally{
+      setUploading(false);
+      if(fileInput.current)fileInput.current.value="";
+    }
   };
 
   const reuse=async(asset:Asset)=>{
