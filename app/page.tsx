@@ -7,6 +7,7 @@ import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, Sca
 type BrandAsset = { id:string; title:string; image:string; updatedAt:number };
 type SavedReference = { id:string; name:string; type:string; size:number; data:Blob; updatedAt:number };
 type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string|Blob; referenceName?:string; createdImage:string; updatedAt:number };
+type CloudProject = {id:string;title:string;category:string;brief:string;summary:string|null;project_assets:Array<{file_name:string;storage_path:string;asset_role:string;tags:string[]}>};
 const DB_NAME="my-studio-local"; const STORE_NAME="projects"; const REFERENCE_STORE="references";
 function projectDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,2);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE_NAME))req.result.createObjectStore(STORE_NAME,{keyPath:"id"});if(!req.result.objectStoreNames.contains(REFERENCE_STORE))req.result.createObjectStore(REFERENCE_STORE,{keyPath:"id"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function listProjects():Promise<SavedProject[]>{const db=await projectDb();return new Promise((resolve,reject)=>{const req=db.transaction(STORE_NAME,"readonly").objectStore(STORE_NAME).getAll();req.onsuccess=()=>resolve((req.result as SavedProject[]).sort((a,b)=>b.updatedAt-a.updatedAt));req.onerror=()=>reject(req.error);});}
@@ -108,7 +109,7 @@ export default function Home() {
   const [createError,setCreateError]=useState("");
   const [creating,setCreating]=useState(false);
   const [savedProjects,setSavedProjects]=useState<SavedProject[]>([]);
-  const [savedReferences,setSavedReferences]=useState<SavedReference[]>([]);
+  const [savedReferences,setSavedReferences]=useState<SavedReference[]>([]);\n  const [cloudProjects,setCloudProjects]=useState<CloudProject[]>([]);
   const [saving,setSaving]=useState(false);
   const [activeProjectId,setActiveProjectId]=useState("");
   const [historyError,setHistoryError]=useState("");
@@ -119,6 +120,54 @@ export default function Home() {
   const resumeStarted=useRef(false);
 
   useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
+
+  useEffect(()=>{
+    let active=true;
+    const loadCloudProjects=async()=>{
+      const {data:{user}}=await supabase.auth.getUser();
+      if(!user)return;
+      const {data,error:queryError}=await supabase.from("creative_projects")
+        .select("id,title,category,brief,summary,project_assets(file_name,storage_path,asset_role,tags)")
+        .eq("owner_id",user.id).order("updated_at",{ascending:false});
+      if(active&&!queryError)setCloudProjects((data||[]) as CloudProject[]);
+    };
+    void loadCloudProjects();
+    return ()=>{active=false;};
+  },[]);
+
+  const suggestedProjects=useMemo(()=>{
+    const stop=new Set(["avec","pour","dans","une","des","les","sur","par","aux","est","sont","projet","faire","créer","creation","identité","visuelle","mon","mes","the","and"]);
+    const terms=brief.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").match(/[a-z0-9]{3,}/g)?.filter(word=>!stop.has(word))||[];
+    if(terms.length<2)return [];
+    const items=[...savedProjects.map(project=>({id:project.id,title:project.name,category:project.category,brief:project.brief,summary:project.analysis,local:project,cloud:null as CloudProject|null})),
+      ...cloudProjects.map(project=>({id:project.id,title:project.title,category:project.category,brief:project.brief,summary:project.summary,local:null as SavedProject|null,cloud:project}))];
+    const unique=new Map<string,typeof items[number]>();
+    for(const item of items)unique.set(item.id,item);
+    return [...unique.values()].map(item=>{
+      const text=(item.title+" "+item.category+" "+item.brief+" "+(item.summary||"")).toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");
+      const matches=terms.filter(term=>text.includes(term));
+      return {...item,score:matches.length,matched:matches.slice(0,4)};
+    }).filter(item=>item.score>=2).sort((a,b)=>b.score-a.score).slice(0,3);
+  },[brief,savedProjects,cloudProjects]);
+
+  const useSuggestedProject=async(item:ReturnType<typeof suggestedProjects>[number])=>{
+    try{
+      if(item.local){
+        setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));
+      }else if(item.cloud){
+        const source=item.cloud.project_assets.find(asset=>asset.asset_role==="source")||item.cloud.project_assets[0];
+        if(!source)throw new Error("Aucun fichier de référence n’est associé à ce projet.");
+        const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
+        if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
+        const response=await fetch(data.signedUrl);
+        if(!response.ok)throw new Error("Le fichier de référence n’a pas pu être téléchargé.");
+        const blob=await response.blob();
+        setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
+      }
+      setCreatedImage("");setAnalysis("");setApprovedLogoImage("");setBrandAssets([]);
+      setHistoryError("Projet ancien sélectionné comme référence. Ton nouveau brief a été conservé.");
+    }catch(error){setHistoryError(error instanceof Error?error.message:"Impossible de réutiliser cette référence.");}
+  };
 
   const rememberReference=async(file:File)=>{const item:SavedReference={id:crypto.randomUUID(),name:file.name,type:file.type,size:file.size,data:file.slice(0,file.size,file.type),updatedAt:Date.now()};await putReference(item);setSavedReferences(await listReferences());};
   const useSavedReference=(item:SavedReference)=>{setReference(new File([item.data],item.name,{type:item.type||"application/octet-stream"}));setCreatedImage("");setError("");setHistoryError("");};
@@ -265,7 +314,7 @@ export default function Home() {
       <div className="workspace"><div className="workspace-head"><div><div className="section-kicker">BIBLIOTHÈQUE DE PROJETS</div><h2>Ajoutez vos références à votre base graphique.</h2></div><span className="step">01 <b>/</b> 03</span></div>
         <div className="form-grid"><div className="field-block"><label>01 — RÉFÉRENCE GRAPHIQUE / DOCUMENT <span>Obligatoire</span></label><label className="upload" htmlFor="ref-upload">{reference?<><div className="file-icon"><FileImage/></div><div className="upload-copy"><strong>{reference.name}</strong><small>{(reference.size/1024/1024).toFixed(2)} Mo · Document de référence ajouté</small></div><button type="button" className="remove" onClick={e=>{e.preventDefault();setReference(null);setCreatedImage("");}}><X size={17}/></button></>:<><div className="upload-icon"><ImagePlus size={24}/></div><strong>Importer une référence</strong><small>PNG, JPG, WEBP, PDF, TXT, MD · 12 Mo maximum · DOCX · 30 Mo</small></>}<input id="ref-upload" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,.md,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={async e=>{const file=e.target.files?.[0]||null;if(file&&file.size>(file.name.toLowerCase().endsWith(".docx")?30:12)*1024*1024){setError(file.name.toLowerCase().endsWith(".docx")?"Le document Word dépasse la limite de 30 Mo.":"Ce fichier dépasse la limite de 12 Mo.");setReference(null);return;}setError("");setReference(file);setCreatedImage("");if(file){try{await rememberReference(file);}catch{setHistoryError("La référence est chargée, mais sa mémorisation locale a échoué.");}}}} hidden/></label><div className="hint"><ScanEye size={14}/> Word DOCX : jusqu’à 30 Mo, avec extraction du texte et des images intégrées. Les autres formats conservent leur limite actuelle.</div></div>
         {savedReferences.length>0&&<section className="reference-library"><div className="section-kicker">BIBLIOTHÈQUE PERSONNELLE</div><h3>Mes références mémorisées</h3><p>Retrouvez vos affiches, identités visuelles et documents de référence pour les réutiliser dans de nouveaux projets.</p><div className="history-list">{savedReferences.map(item=><div className="history-item" key={item.id}><button className="history-open" onClick={()=>useSavedReference(item)}><span className="history-thumb"><FileImage size={18}/></span><span className="history-copy"><b>{item.name}</b><small>{(item.size/1024/1024).toFixed(1)} Mo · {new Date(item.updatedAt).toLocaleDateString("fr-FR")}</small></span></button><span className="history-copy"><small>Référence enregistrée</small></span></div>)}</div></section>}
-        <div className="field-block"><label>02 — VOTRE BRIEF <span>Les détails font la différence</span></label><textarea value={brief} onChange={e=>setBrief(e.target.value)} placeholder="Facultatif : ajoutez une note pour classer cette référence. Vous pourrez rédiger un brief de création plus tard."/><div className="field-bottom"><span>{brief.length} caractères</span><span>Contexte facultatif pour l’archivage</span></div></div></div>
+        <div className="field-block"><label>02 — VOTRE BRIEF <span>Les détails font la différence</span></label><textarea value={brief} onChange={e=>setBrief(e.target.value)} placeholder="Facultatif : ajoutez une note pour classer cette référence. Vous pourrez rédiger un brief de création plus tard."/><div className="field-bottom"><span>{brief.length} caractères</span><span>Contexte facultatif pour l’archivage</span></div>{suggestedProjects.length>0&&<div className="reference-suggestions"><div className="section-kicker">ANCIENS PROJETS PERTINENTS</div><p>À partir de ton nouveau brief, voici des projets de ta bibliothèque qui peuvent servir de références.</p>{suggestedProjects.map(item=><button type="button" className="reference-suggestion" key={item.id} onClick={()=>void useSuggestedProject(item)}><span><b>{item.title}</b><small>{item.category} · Correspondances : {item.matched.join(", ")}</small></span><span>Utiliser comme référence <ArrowUpRight size={14}/></span></button>)}</div>}</div></div>
         <div className="options"><div className="option"><label>CATÉGORIE DU PROJET</label><select value={category} onChange={e=>setCategory(e.target.value)}><option>Affiche & publicité</option><option>Identité visuelle & logo</option><option>Flyer & dépliant</option><option>Packaging & étiquette</option><option>Réseaux sociaux</option><option>Communication événementielle</option><option>Autre création graphique</option></select></div><div className="option"><label>MÉTHODE DE TRAVAIL</label><div className="mode"><span className="mode-icon"><WandSparkles size={16}/></span><div><b>Both Auto</b><small>Analyser la référence + adapter au brief</small></div><CheckCircle2 size={17} className="check"/></div></div></div>
         <button className="start" disabled={!reference||loading} onClick={submit}>{loading?<><LoaderCircle className="spin" size={17}/> Analyse visuelle en cours…</>:<><Sparkles size={17}/> Archiver et analyser ma référence <ArrowUpRight size={18}/></>}</button><p className="privacy">L'analyse identifie les caractéristiques visuelles à préserver et les adaptations nécessaires.</p>
         {error&&<div className="error-box"><b>Analyse non disponible</b><span>{error}</span></div>}
