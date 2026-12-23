@@ -1,7 +1,7 @@
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.5-flash-lite";
 const CATEGORIES = ["Identité visuelle", "Affiche & flyer", "Communication digitale", "Packaging & étiquettes", "Édition & document", "Signalétique & enseigne", "Photographie & retouche", "Illustration", "Publicité & campagne", "Présentation & portfolio", "Typographie & logo", "Autre référence"];
 
 export async function POST(request: Request) {
