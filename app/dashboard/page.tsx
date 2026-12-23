@@ -112,7 +112,7 @@ export default function Dashboard(){
     const {data:parent}=await supabase.from("creative_projects").select("title").eq("id",projectId).eq("owner_id",user.id).single();
     const parentTitle=String(parent?.title||"");
     if(/^(modèle alimenté ia|modele alimente ia|document|collection)$/i.test(parentTitle.trim())){
-      const sourceTitle=asset.file_name.replace(/\\.[^.]+$/,"").slice(0,72);
+      const sourceTitle=asset.file_name.replace(/\.[^.]+$/,"").slice(0,72);
       await supabase.from("creative_projects").update({title:"Collection multi-projets — "+sourceTitle}).eq("id",projectId).eq("owner_id",user.id);
     }
     for(const candidate of candidates){
