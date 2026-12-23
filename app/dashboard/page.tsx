@@ -7,7 +7,7 @@ import { Upload } from "tus-js-client";
 
 type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; tags:string[]; analysis:any };
 type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; project_assets:Asset[] };
-type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string; imageCount?:number; analyzedBatches?:number };
+type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string; imageCount?:number; analyzedBatches?:number; partialResults?:string[] };
 const CATEGORIES=["Toutes les catégories","Identité visuelle","Affiche & flyer","Communication digitale","Packaging & étiquettes","Édition & document","Signalétique & enseigne","Photographie & retouche","Illustration","Publicité & campagne","Présentation & portfolio","Typographie & logo","Autre référence","Collection multi-supports","À classer"];
 const MAX_FILE = 30 * 1024 * 1024;
 const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
@@ -106,6 +106,8 @@ export default function Dashboard(){
       const {data:project,error:projectError}=await supabase.from("creative_projects").insert({owner_id:user.id,title,brief:"",workflow_mode:"both_auto",status:"archived",category:"À classer",summary:"Analyse automatique en attente."}).select("id").single();
       if(projectError||!project)throw projectError||new Error("Projet non créé.");
       projectId=project.id;
+      let stagingAssigned=false;
+      const projectIdsByTitle=new Map<string,string>();
       const {data:{session}}=await supabase.auth.getSession();
       if(!session?.access_token)throw new Error("Votre session a expiré. Reconnectez-vous.");
       const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -152,19 +154,67 @@ export default function Dashboard(){
         try{
           const {data:signed,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(path,600);
           if(signedError||!signed?.signedUrl)throw signedError||new Error("Lien temporaire de lecture indisponible.");
-          const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:file.name,fileType:file.type||"application/octet-stream"})});
-          const result=await response.json();
-          if(!response.ok)throw new Error(result.error||"Classement automatique indisponible.");
-          const classification=result as Classification;
+          const partialResults:string[]=[];
+          let totalBatches=1;
+          let imageCount=0;
+          let model="gemini-3.5-flash-lite";
+          for(let batchIndex=0;batchIndex<totalBatches;batchIndex++){
+            setUploadProgress("Analyse visuelle "+(batchIndex+1)+"/"+totalBatches+" · "+file.name+" · conservation de chaque lot");
+            const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:file.name,fileType:file.type||"application/octet-stream",batchIndex})});
+            const result=await response.json();
+            if(!response.ok)throw new Error(result.error||"Classement automatique indisponible.");
+            totalBatches=Number(result.totalBatches)||1;
+            imageCount=Number(result.imageCount)||0;
+            model=String(result.model||model);
+            partialResults[batchIndex]=String(result.batchResult||"");
+            const {error:progressError}=await supabase.from("project_assets").update({analysis:{status:batchIndex+1===totalBatches?"processing":"processing",totalBatches,imageCount,completedBatches:Array.from({length:partialResults.filter(Boolean).length},(_,index)=>index),partialResults:[...partialResults],model,progress:"Lot "+(batchIndex+1)+"/"+totalBatches}}).eq("id",asset.id).eq("owner_id",user.id);
+            if(progressError)throw progressError;
+          }
+          const parsed=partialResults.map(value=>parseBatchClassification(value));
+          const primary=parsed.find(item=>item&&typeof item==="object")||{};
+          const categories=[...new Set(parsed.map(item=>String(item.category||"")).filter(Boolean))];
+          const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
+          const classification:Classification={
+            category:categories.length===1?categories[0]:categories.length>1?"Collection multi-supports":"Autre référence",
+            projectTitle:String(primary.projectTitle||file.name.replace(/\\.[^.]+$/,"")),
+            summary:parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
+            tags,visualDNA:parsed.map((item,index)=>"Lot "+(index+1)+" : "+String(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
+            model,imageCount,analyzedBatches:totalBatches,partialResults:[...partialResults]
+          };
           classifications.push(classification);
-          const {error:updateAssetError}=await supabase.from("project_assets").update({tags:["reference","archive",...classification.tags],analysis:{status:"completed",category:classification.category,summary:classification.summary,visualDNA:classification.visualDNA,model:classification.model,imageCount:classification.imageCount??0,analyzedBatches:classification.analyzedBatches??1}}).eq("id",asset.id);
+          const {error:updateAssetError}=await supabase.from("project_assets").update({tags:["reference","archive",...classification.tags],analysis:{status:"completed",category:classification.category,projectTitle:classification.projectTitle,summary:classification.summary,visualDNA:classification.visualDNA,model:classification.model,imageCount,analyzedBatches:totalBatches,completedBatches:Array.from({length:totalBatches},(_,index)=>index),partialResults:[...partialResults],analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
           if(updateAssetError)throw updateAssetError;
-          const categories=[...new Set(classifications.map(item=>item.category))];
-          const projectCategory=categories.length===1?categories[0]:"Collection multi-supports";
-          const summary=classifications.map(item=>item.summary).filter(Boolean).join("\n\n").slice(0,2500);
-          const newTitle=projectTitle.trim()||classification.projectTitle;
-          await supabase.from("creative_projects").update({title:selected.length===1?newTitle:title,category:projectCategory,summary}).eq("id",project.id);
-          setUploadProgress("Classé : "+classification.category+" · "+file.name);
+          const detectedTitle=(projectTitle.trim()||classification.projectTitle||title).trim();
+          const titleKey=detectedTitle.toLocaleLowerCase("fr").replace(/\\s+/g," ");
+          let targetProjectId=projectIdsByTitle.get(titleKey)||"";
+          if(!targetProjectId){
+            const {data:existing,error:existingError}=await supabase.from("creative_projects").select("id,title,category,summary").eq("owner_id",user.id).ilike("title",detectedTitle).limit(10);
+            if(existingError)throw existingError;
+            const matching=existing?.find(item=>item.id!==project.id);
+            if(matching)targetProjectId=matching.id;
+            else if(!stagingAssigned){
+              targetProjectId=project.id;
+              stagingAssigned=true;
+              const {error:titleError}=await supabase.from("creative_projects").update({title:detectedTitle}).eq("id",project.id).eq("owner_id",user.id);
+              if(titleError)throw titleError;
+            }else{
+              const {data:createdProject,error:createProjectError}=await supabase.from("creative_projects").insert({owner_id:user.id,title:detectedTitle,brief:"",workflow_mode:"both_auto",status:"archived",category:"À classer",summary:"Analyse automatique en cours."}).select("id").single();
+              if(createProjectError||!createdProject)throw createProjectError||new Error("Projet détecté non créé.");
+              targetProjectId=createdProject.id;
+            }
+            projectIdsByTitle.set(titleKey,targetProjectId);
+          }
+          if(targetProjectId!==project.id){
+            const {error:moveError}=await supabase.from("project_assets").update({project_id:targetProjectId}).eq("id",asset.id).eq("owner_id",user.id);
+            if(moveError)throw moveError;
+          }
+          const {data:targetProject,error:targetError}=await supabase.from("creative_projects").select("category,summary").eq("id",targetProjectId).eq("owner_id",user.id).single();
+          if(targetError||!targetProject)throw targetError||new Error("Projet de référence introuvable.");
+          const mergedCategory=targetProject.category&&targetProject.category!=="À classer"&&targetProject.category!==classification.category?"Collection multi-supports":classification.category;
+          const mergedSummary=[targetProject.summary,classification.summary].filter(Boolean).join("\n\n").slice(0,12000);
+          const {error:saveProjectError}=await supabase.from("creative_projects").update({title:detectedTitle,category:mergedCategory,summary:mergedSummary}).eq("id",targetProjectId).eq("owner_id",user.id);
+          if(saveProjectError)throw saveProjectError;
+          setUploadProgress("Classé dans « "+detectedTitle+" » · "+imageCount+" visuel(s) · "+totalBatches+" lot(s) · "+file.name);
         }catch(classificationError){
           const message=classificationError instanceof Error?classificationError.message:"Analyse non disponible.";
           await supabase.from("project_assets").update({tags:["reference","archive","a-classer"],analysis:{status:"failed",error:message}}).eq("id",asset.id);
@@ -176,6 +226,7 @@ export default function Dashboard(){
       }
       setUploadPercent(100);setUploadPhase("done");
       setUploadProgress(savedCount+" fichier(s) enregistré(s) dans la bibliothèque. Classement terminé ou à relancer pour les fichiers en erreur.");
+      if(!stagingAssigned){await supabase.from("creative_projects").delete().eq("id",project.id).eq("owner_id",user.id);}
       setProjectTitle("");
       setUploading(false);
       void loadProjects();
