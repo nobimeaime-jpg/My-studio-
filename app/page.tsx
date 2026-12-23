@@ -189,7 +189,7 @@ export default function Home() {
   };
 
   const openProject=async(project:SavedProject)=>{
-    try{setReference(await dataToFile(project.referenceData,project.referenceName||"reference-my-studio.png"));setBrief(project.brief);setCategory(project.category);setAnalysis(project.analysis);setAdjustments(project.adjustments);setCreatedImage(project.createdImage);setApprovedLogoImage(project.approvedLogoImage||"");setBrandAssets(project.brandAssets||[]);setActiveProjectId(project.id);setError("");setCreateError("");setHistoryError("");}
+    try{resumeAttempted.current="";setReference(await dataToFile(project.referenceData,project.referenceName||"reference-my-studio.png"));setBrief(project.brief);setCategory(project.category);setAnalysis(project.analysis);setAdjustments(project.adjustments);setCreatedImage(project.createdImage);setApprovedLogoImage(project.approvedLogoImage||"");setBrandAssets(project.brandAssets||[]);setActiveProjectId(project.id);setError("");setCreateError("");setHistoryError("");}
     catch{setHistoryError("Ce projet n’a pas pu être restauré.");}
   };
 
@@ -198,8 +198,8 @@ export default function Home() {
     catch{setHistoryError("Impossible de supprimer ce projet.");}
   };
 
-  const persistProjectSnapshot=async(overrides:Partial<SavedProject>={})=>{
-    if(!reference)return;
+  const persistProjectSnapshot=async(overrides:Partial<SavedProject>={}):Promise<string>=>{
+    if(!reference)return "";
     const id=activeProjectId||crypto.randomUUID();
     setActiveProjectId(id);
     const snapshot:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
@@ -208,6 +208,7 @@ export default function Home() {
     const cloud=await syncProjectToCloud(snapshot);
     if(cloud.error)setHistoryError("Projet conservé localement ; synchronisation cloud en échec : "+cloud.error);
     else if(cloud.synced)setHistoryError("");
+    return id;
   };
 
   const createFullIdentity=async(logoData:string,existingAssets:BrandAsset[]=brandAssets)=>{
@@ -216,7 +217,8 @@ export default function Home() {
     let completedAssets=[...existingAssets];
     setBrandAssetBusy("all");setBrandBatchProgress("Préparation des livrables…");setCreateError("");
     try{
-      await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:completedAssets});
+      const projectId=await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:completedAssets});
+      resumeAttempted.current=projectId;
       const deliverables=[
         {id:"charter",title:"Charte graphique",instruction:"Planche de charte graphique professionnelle : logo officiel, palette avec codes HEX lisibles, typographies et hiérarchie, règles de composition, zones de protection, usages corrects et interdits."},
         {id:"stationery",title:"Papeterie & supports",instruction:"Système de papeterie réel : carte de visite recto-verso, papier à en-tête et enveloppe, avec mises en page imprimables cohérentes."},
@@ -247,10 +249,11 @@ export default function Home() {
     }catch(e){setCreateError(e instanceof Error?e.message:"La création automatique de l'identité a été interrompue.");}
     finally{setBrandAssetBusy("");resumeStarted.current=false;}
   };
-  const approveLogo=()=>{if(createdImage){setApprovedLogoImage(createdImage);setBrandAssets([]);setHistoryError("");void createFullIdentity(createdImage,[]);}};
+  const approveLogo=()=>{if(createdImage){resumeAttempted.current="";setApprovedLogoImage(createdImage);setBrandAssets([]);setHistoryError("");void createFullIdentity(createdImage,[]);}};
+  const resumeMissingDeliverables=()=>{if(!activeProjectId||!approvedLogoImage||brandAssetBusy)return;resumeAttempted.current="";void createFullIdentity(approvedLogoImage,brandAssets);};
 
   useEffect(()=>{
-    if(!activeProjectId||!approvedLogoImage||brandAssets.length>=6||brandAssetBusy||resumeStarted.current)return;
+    if(!activeProjectId||!approvedLogoImage||brandAssets.length>=6||brandAssetBusy||resumeStarted.current||resumeAttempted.current===activeProjectId)return;
     void createFullIdentity(approvedLogoImage,brandAssets);
   },[activeProjectId,approvedLogoImage,brandAssets,brandAssetBusy]);
 
@@ -332,7 +335,7 @@ export default function Home() {
           {createError&&<div className="error-box"><b>Création non disponible</b><span>{createError}</span></div>}
           {createdImage&&<div className="generated-result"><div className="result-head"><div><div className="section-kicker">LIVRABLE GRAPHIQUE</div><h2>Votre projet graphique</h2></div><a className="download-button" href="#" onClick={e=>{e.preventDefault();downloadPng(createdImage,"my-studio-creation.png");}}><Download size={15}/> Télécharger PNG</a></div><div className="generated-frame"><img src={createdImage} alt="Proposition graphique créée par My Studio"/></div><div className="generated-actions"><button className="reset-button" onClick={refine}><WandSparkles size={14}/> Retoucher cette proposition</button><button className="reset-button" onClick={()=>create(reference)}><RotateCcw size={14}/> Générer une autre proposition</button></div></div>}
         </section>
-        {createdImage&&<section className="brand-studio"><div className="brand-studio-head"><div><div className="section-kicker">SUITE DU PROJET · IDENTITÉ VISUELLE COMPLÈTE</div><h2>Déployer le système complet de marque.</h2><p>Validez d’abord votre logo. My Studio utilisera ensuite cette version comme référence officielle pour créer les autres éléments, sans réinventer l’identité.</p></div></div>{!approvedLogoImage?<div className="logo-approval"><div><b>Le logo vous convient ?</b><small>Cette validation fixe le logo comme base de toutes les prochaines créations.</small></div><button className="approve-logo" onClick={approveLogo}><CheckCircle2 size={16}/> Valider le logo et continuer</button></div>:<><div className="approved-note"><CheckCircle2 size={16}/> Logo validé — direction artistique verrouillée pour les supports suivants.</div><div className="approved-note"><Layers3 size={16}/> {brandBatchProgress||"Les livrables manquants seront repris automatiquement à la réouverture du projet."}</div><div className="brand-asset-grid">{[{id:"charter",title:"Charte graphique",instruction:"Créer une planche de charte graphique avec logo, palette de couleurs avec nuances, codes couleur lisibles, typographies, règles de composition et exemples d’utilisation."},{id:"stationery",title:"Papeterie & supports",instruction:"Créer un mockup premium de papeterie comprenant carte de visite, papier à en-tête et enveloppe."},{id:"social",title:"Communication digitale",instruction:"Créer un ensemble cohérent de visuels de réseaux sociaux et avatar de marque."},{id:"packaging",title:"Packaging & étiquettes",instruction:"Créer un mockup réaliste d’emballages et d’étiquettes adaptés à l’activité décrite dans le brief."},{id:"signage",title:"Signalétique & applications",instruction:"Créer des applications réalistes de la marque sur enseigne, vitrine, uniforme ou support adapté."},{id:"brandbook",title:"Présentation finale",instruction:"Créer une planche de présentation complète de l’identité visuelle, avec logo, palette, typographies, papeterie et mockups de marque."}].map(asset=>{const done=brandAssets.find(item=>item.id===asset.id);return <div className="brand-asset" key={asset.id}><div className="brand-asset-top"><span>{done?<CheckCircle2 size={16}/>:<Layers3 size={16}/>}</span><b>{asset.title}</b></div>{done?<img src={done.image} alt={asset.title}/>:<p>Créer ce livrable en respectant le logo et la direction artistique validés.</p>}<button disabled={!!brandAssetBusy} onClick={()=>createBrandAsset(asset)}>{brandAssetBusy==="all"?<><LoaderCircle className="spin" size={14}/> Suite en cours…</>:brandAssetBusy===asset.id?<><LoaderCircle className="spin" size={14}/> Création…</>:done?"Régénérer ce support":"Créer ce support"}</button>{done&&<a href="#" onClick={e=>{e.preventDefault();downloadPng(done.image,"my-studio-"+asset.id+".png");}}><Download size={13}/> Télécharger PNG</a>}</div>})}</div></>}</section>}
+        {createdImage&&<section className="brand-studio"><div className="brand-studio-head"><div><div className="section-kicker">SUITE DU PROJET · IDENTITÉ VISUELLE COMPLÈTE</div><h2>Déployer le système complet de marque.</h2><p>Validez d’abord votre logo. My Studio utilisera ensuite cette version comme référence officielle pour créer les autres éléments, sans réinventer l’identité.</p></div></div>{!approvedLogoImage?<div className="logo-approval"><div><b>Le logo vous convient ?</b><small>Cette validation fixe le logo comme base de toutes les prochaines créations.</small></div><button className="approve-logo" onClick={approveLogo}><CheckCircle2 size={16}/> Valider le logo et continuer</button></div>:<><div className="approved-note"><CheckCircle2 size={16}/> Logo validé — direction artistique verrouillée pour les supports suivants.</div><div className="approved-note"><Layers3 size={16}/> Identité visuelle complète : 6 livrables professionnels. {brandAssets.length}/6 terminés. {brandBatchProgress}</div>{brandAssets.length<6&&!brandAssetBusy&&<button className="approve-logo" onClick={resumeMissingDeliverables}>Reprendre les livrables manquants ({6-brandAssets.length})</button>}<div className="brand-asset-grid">{[{id:"charter",title:"Charte graphique",instruction:"Créer une planche de charte graphique avec logo, palette de couleurs avec nuances, codes couleur lisibles, typographies, règles de composition et exemples d’utilisation."},{id:"stationery",title:"Papeterie & supports",instruction:"Créer un mockup premium de papeterie comprenant carte de visite, papier à en-tête et enveloppe."},{id:"social",title:"Communication digitale",instruction:"Créer un ensemble cohérent de visuels de réseaux sociaux et avatar de marque."},{id:"packaging",title:"Packaging & étiquettes",instruction:"Créer un mockup réaliste d’emballages et d’étiquettes adaptés à l’activité décrite dans le brief."},{id:"signage",title:"Signalétique & applications",instruction:"Créer des applications réalistes de la marque sur enseigne, vitrine, uniforme ou support adapté."},{id:"brandbook",title:"Présentation finale",instruction:"Créer une planche de présentation complète de l’identité visuelle, avec logo, palette, typographies, papeterie et mockups de marque."}].map(asset=>{const done=brandAssets.find(item=>item.id===asset.id);return <div className="brand-asset" key={asset.id}><div className="brand-asset-top"><span>{done?<CheckCircle2 size={16}/>:<Layers3 size={16}/>}</span><b>{asset.title}</b></div>{done?<img src={done.image} alt={asset.title}/>:<p>Créer ce livrable en respectant le logo et la direction artistique validés.</p>}<button disabled={!!brandAssetBusy} onClick={()=>createBrandAsset(asset)}>{brandAssetBusy==="all"?<><LoaderCircle className="spin" size={14}/> Suite en cours…</>:brandAssetBusy===asset.id?<><LoaderCircle className="spin" size={14}/> Création…</>:done?"Régénérer ce support":"Créer ce support"}</button>{done&&<a href="#" onClick={e=>{e.preventDefault();downloadPng(done.image,"my-studio-"+asset.id+".png");}}><Download size={13}/> Télécharger PNG</a>}</div>})}</div></>}</section>}
         <div className="project-actions"><button className="save-project" disabled={!reference||!brief.trim()||saving} onClick={saveProject}>{saving?<LoaderCircle className="spin" size={15}/>:<Save size={15}/>} {saving?"Enregistrement…":activeProjectId?"Mettre à jour le projet":"Enregistrer le projet"}</button><span>Enregistrement local et synchronisation cloud si connecté</span></div>
         <button className="reset-button project-reset" onClick={()=>{setActiveProjectId("");setAnalysis("");setCreatedImage("");setError("");setCreateError("");setAdjustments("");setApprovedLogoImage("");setBrandAssets([]);setBrief("");setReference(null);}}> <RotateCcw size={14}/> Réinitialiser le projet</button>
       </div>
