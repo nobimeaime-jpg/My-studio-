@@ -108,6 +108,7 @@ export default function Dashboard(){
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||"Séparation des projets impossible.");
     const candidates=Array.isArray(result.projects)?result.projects:[];
+    if(!candidates.length)throw new Error("Aucun nom de projet fiable n’a été retourné. Les analyses originales restent conservées et pourront être relancées.");
     const names:string[]=[];
     const {data:parent}=await supabase.from("creative_projects").select("title").eq("id",projectId).eq("owner_id",user.id).single();
     const parentTitle=String(parent?.title||"");
