@@ -50,17 +50,15 @@ export async function POST(request: Request) {
     } else if (name.endsWith(".docx")) {
       const mammoth = await import("mammoth");
       const converted = await mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()}, {
-        convertImage:mammoth.images.imgElement(async image=>({src:"data:"+image.contentType+";base64,"+await image.read("base64")}))
+        convertImage:mammoth.images.imgElement(async image=>{
+          const data=await image.read("base64");
+          imageParts.push({mime_type:image.contentType,data});
+          return {src:"data:"+image.contentType+";base64,"+data};
+        })
       });
-      const html = converted.value;
-      const text = html.replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
-      documentTextParts.push("CONTENU EXTRAIT DU DOCUMENT WORD :\n"+text.slice(0,180000));
-      // Extraire chaque image intégrée, sans limite arbitraire de nombre ou de taille.
-      const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
-      for(const match of matches){
-        const found=match[1].match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
-        if(found&&found[2]) imageParts.push({mime_type:found[1],data:found[2]});
-      }
+      const html=converted.value;
+      const text=html.replaceAll("</p>","\\n").replaceAll("</div>","\\n").replaceAll("</li>","\\n").replaceAll("</tr>","\\n").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim();
+      documentTextParts.push("CONTENU EXTRAIT DU DOCUMENT WORD :\\n"+text.slice(0,180000));
       documentTextParts.push("Nombre total d'images extraites du Word : "+imageParts.length+". Analyse chaque image fournie et tiens compte de chacune.");
     } else if(file.type.startsWith("text/")||name.endsWith(".md")){
       documentTextParts.push("CONTENU DU DOCUMENT :\n"+Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0,180000));
