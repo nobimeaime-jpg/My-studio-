@@ -13,6 +13,22 @@ const MAX_FILE = 30 * 1024 * 1024;
 const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
 
 function sizeLabel(size:number|null){ if(!size)return "Taille inconnue"; return size>=1024*1024?(size/1024/1024).toFixed(1)+" Mo":Math.max(1,Math.round(size/1024))+" Ko"; }
+function parseBatchClassification(value:unknown):any{
+  let parsed=value;
+  for(let attempt=0;attempt<3&&typeof parsed==="string";attempt++){
+    try{parsed=JSON.parse(parsed);}catch{return {summary:parsed};}
+  }
+  return parsed&&typeof parsed==="object"?parsed:{summary:String(parsed??"")};
+}
+function readableProjectTitle(item:any,index:number,fileName:string){
+  const raw=String(item?.projectTitle||"").replace(/[_-]+/g," ").trim();
+  const generic=/^(modele alimente ia|modele alimente|modele|document|reference|projet|collection)$/i.test(raw);
+  if(raw&&!generic)return raw;
+  const summary=String(item?.summary||"");
+  const named=[...summary.matchAll(/[«“'"]([^»”'"]{3,55})[»”'"]/g)].map(match=>match[1].trim()).filter(name=>!/^ce projet|ce document|le projet|la marque$/i.test(name));
+  if(named.length)return named.slice(0,2).join(" · ");
+  return fileName.replace(/\\.[^.]+$/,"")+" — sélection "+(index+1);
+}
 
 export default function Dashboard(){
   const [sessionReady,setSessionReady]=useState(false);
@@ -241,11 +257,15 @@ export default function Dashboard(){
     void retryAnalysis(targetProject,targetAsset);
   },[user,loading,retryingAsset,projects]);
 
-  const reuse=async(asset:Asset)=>{
+  const reuse=async(asset:Asset,projectTitle?:string,projectCategory?:string,projectSummary?:string)=>{
     setError("");
     const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(asset.storage_path,300);
     if(signedError||!data?.signedUrl){setError(signedError?.message||"Lien temporaire indisponible.");return;}
-    window.location.href="/?referenceUrl="+encodeURIComponent(data.signedUrl)+"&referenceName="+encodeURIComponent(asset.file_name);
+    const params=new URLSearchParams({referenceUrl:data.signedUrl,referenceName:asset.file_name});
+    if(projectTitle)params.set("referenceTitle",projectTitle);
+    if(projectCategory)params.set("referenceCategory",projectCategory);
+    if(projectSummary)params.set("referenceSummary",projectSummary.slice(0,3500));
+    window.location.href="/?"+params.toString();
   };
 
   const deleteProject=async(project:Project)=>{
@@ -286,7 +306,7 @@ export default function Dashboard(){
       </section>
       {error&&<div className="dash-error">{error}</div>}
       <section className="dash-library studio-library" id="library"><div className="dash-library-head"><div><div className="dash-kicker">VOTRE ARCHIVE CRÉATIVE</div><h2>Bibliothèque de projets</h2><p>Explorez, filtrez et réutilisez les références enregistrées.</p></div><div className="dash-library-tools"><select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}>{CATEGORIES.map(category=><option key={category} value={category}>{category}</option>)}</select><div className="dash-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher…"/></div></div></div>
-        {loading?<div className="dashboard-loading"><LoaderCircle className="spin"/> Chargement de la bibliothèque…</div>:visible.length===0?<div className="dash-empty"><FolderOpen size={28}/><b>{search?"Aucun résultat":"Votre bibliothèque est prête."}</b><span>{search?"Essayez un autre terme.":"Vos premiers projets apparaîtront ici après importation."}</span></div>:<div className="dash-project-grid">{visible.map(project=><article className="dash-project" key={project.id}><div className="dash-project-top"><span><Archive size={16}/></span><button title="Supprimer le projet" onClick={()=>void deleteProject(project)}><Trash2 size={15}/></button></div><h3>{project.title}</h3><div className="dash-category"><Tags size={12}/>{project.category||"À classer"}</div>{project.summary&&<p className="dash-project-summary">{project.summary}</p>}<div className="dash-project-meta">{project.project_assets.length} fichier(s) · {new Date(project.created_at).toLocaleDateString("fr-FR")}</div><div className="dash-assets">{project.project_assets.map(asset=><div className="dash-asset" key={asset.id}><span className="dash-asset-icon">{asset.mime_type?.startsWith("image/")?<ImageIcon size={15}/>:<FileImage size={15}/>}</span><span><b>{asset.file_name}</b><small>{sizeLabel(asset.file_size)} · {asset.analysis?.status==="completed"?"Analysé par Gemini · "+(asset.analysis?.imageCount??0)+" image(s) · "+(asset.analysis?.analyzedBatches??1)+" lot(s)":asset.analysis?.status==="failed"?"Archivé · analyse à relancer":"Analyse en attente"}</small>{asset.tags?.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).length>0&&<em>{asset.tags.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).join(" · ")}</em>}{asset.analysis?.visualDNA&&<small className="dash-visual-dna">{asset.analysis.visualDNA}</small>}</span><button onClick={()=>void retryAnalysis(project,asset)} disabled={retryingAsset!==null} title="Relancer l’analyse du fichier">{retryingAsset===asset.id?<LoaderCircle className="spin" size={15}/>:<Sparkles size={15}/>}</button><button onClick={()=>void reuse(asset)} title="Utiliser comme référence dans l’atelier"><ArrowUpRight size={15}/></button></div>)}</div><div className="dash-project-bottom"><span>ARCHIVÉ DANS LE CLOUD</span><span>{project.status}</span></div></article>)}</div>}
+        {loading?<div className="dashboard-loading"><LoaderCircle className="spin"/> Chargement de la bibliothèque…</div>:visible.length===0?<div className="dash-empty"><FolderOpen size={28}/><b>{search?"Aucun résultat":"Votre bibliothèque est prête."}</b><span>{search?"Essayez un autre terme.":"Vos premiers projets apparaîtront ici après importation."}</span></div>:<div className="dash-project-grid">{visible.map(project=><article className="dash-project" key={project.id}><div className="dash-project-top"><span><Archive size={16}/></span><button title="Supprimer le projet" onClick={()=>void deleteProject(project)}><Trash2 size={15}/></button></div><h3>{project.title}</h3><div className="dash-category"><Tags size={12}/>{project.category||"À classer"}</div>{project.summary&&<p className="dash-project-summary">{project.summary}</p>}<div className="dash-project-meta">{project.project_assets.length} fichier(s) · {new Date(project.created_at).toLocaleDateString("fr-FR")}</div><div className="dash-assets">{project.project_assets.map(asset=><div className="dash-asset" key={asset.id}><span className="dash-asset-icon">{asset.mime_type?.startsWith("image/")?<ImageIcon size={15}/>:<FileImage size={15}/>}</span><span><b>{asset.file_name}</b><small>{sizeLabel(asset.file_size)} · {asset.analysis?.status==="completed"?"Analysé par Gemini · "+(asset.analysis?.imageCount??0)+" image(s) · "+(asset.analysis?.analyzedBatches??1)+" lot(s)":asset.analysis?.status==="failed"?"Archivé · analyse à relancer":"Analyse en attente"}</small>{asset.tags?.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).length>0&&<em>{asset.tags.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).join(" · ")}</em>}{asset.analysis?.visualDNA&&<small className="dash-visual-dna">{asset.analysis.visualDNA}</small>}{Array.isArray(asset.analysis?.partialResults)&&asset.analysis.partialResults.length>0&&<div className="dash-detected-projects"><b>PROJETS REPÉRÉS DANS LE DOCUMENT</b>{asset.analysis.partialResults.map((raw:any,index:number)=>{const item=parseBatchClassification(raw);const title=readableProjectTitle(item,index,asset.file_name);return <div className="dash-detected-project" key={asset.id+"-"+index}><span><strong>{title}</strong><small>{item.category||"Catégorie à préciser"}{Array.isArray(item.tags)&&item.tags.length?" · "+item.tags.slice(0,3).join(" · "):""}</small></span><button type="button" onClick={()=>void reuse(asset,title,item.category||project.category,item.summary||item.visualDNA||"")} title="Choisir ce projet comme référence">Choisir cette référence <ArrowUpRight size={13}/></button></div>;})}</div>}</span><button onClick={()=>void retryAnalysis(project,asset)} disabled={retryingAsset!==null} title="Relancer l’analyse du fichier">{retryingAsset===asset.id?<LoaderCircle className="spin" size={15}/>:<Sparkles size={15}/>}</button><button onClick={()=>void reuse(asset)} title="Utiliser comme référence dans l’atelier"><ArrowUpRight size={15}/></button></div>)}</div><div className="dash-project-bottom"><span>ARCHIVÉ DANS LE CLOUD</span><span>{project.status}</span></div></article>)}</div>}
       </section>
       <footer className="dashboard-footer"><span>MY STUDIO © 2026</span><span>VOTRE MÉMOIRE GRAPHIQUE · VOTRE DIRECTION ARTISTIQUE</span></footer>
     </div>
