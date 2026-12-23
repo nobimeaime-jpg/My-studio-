@@ -43,10 +43,15 @@ export default function Dashboard(){
   const loadProjects=useCallback(async()=>{
     if(!user)return;
     setLoading(true);
-    const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,category,summary,status,created_at,project_assets(id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis)").eq("owner_id",user.id).order("created_at",{ascending:false});
-    if(queryError)setError("Impossible de charger la bibliothèque : "+queryError.message);
-    else setProjects((data||[]) as Project[]);
-    setLoading(false);
+    try{
+      const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,category,summary,status,created_at,project_assets!project_assets_project_owner_fkey(id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis)").eq("owner_id",user.id).order("created_at",{ascending:false});
+      if(queryError)throw queryError;
+      setProjects((data||[]) as Project[]);
+      setError("");
+    }catch(queryError){
+      const message=queryError instanceof Error?queryError.message:"Erreur inconnue";
+      setError("Impossible de charger la bibliothèque : "+message);
+    }finally{setLoading(false);}
   },[user]);
 
   useEffect(()=>{if(user)void loadProjects();else setProjects([]);},[user,loadProjects]);
