@@ -112,15 +112,15 @@ export default function Dashboard(){
     const {data:parent}=await supabase.from("creative_projects").select("title").eq("id",projectId).eq("owner_id",user.id).single();
     for(const candidate of candidates){
       const title=String(candidate.title||"").trim();
-      const key=title.toLocaleLowerCase("fr").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/\\s+/g," ");
+      const key=title.toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
       if(!title||title.toLocaleLowerCase("fr")===String(parent?.title||"").toLocaleLowerCase("fr")||names.some(name=>name.toLocaleLowerCase("fr")===title.toLocaleLowerCase("fr")))continue;
       if(/^(modele alimente ia|modele alimente|document|collection|projet|reference)$/i.test(key))continue;
       names.push(title);
       const {data:existing,error:findError}=await supabase.from("creative_projects").select("id,summary,category,selected_reference_asset_id").eq("owner_id",user.id).ilike("title",title).limit(1).maybeSingle();
       if(findError)throw findError;
-      const mergedSummary=[existing?.summary,candidate.summary].filter(Boolean).join("\\n\\n").slice(0,12000);
+      const mergedSummary=existing?.summary?.includes(candidate.summary)?existing.summary:[existing?.summary,candidate.summary].filter(Boolean).join("\n\n").slice(0,12000);
       if(existing){
-        const {error:updateError}=await supabase.from("creative_projects").update({category:candidate.category||existing.category,summary:mergedSummary,selected_reference_asset_id:existing.selected_reference_asset_id||asset.id,creative_constraints:{sourceFileName:asset.file_name,tags:candidate.tags||[],visualDNA:candidate.visualDNA||""}}).eq("id",existing.id).eq("owner_id",user.id);
+        const {error:updateError}=await supabase.from("creative_projects").update({category:candidate.category||existing.category,summary:mergedSummary,selected_reference_asset_id:existing.selected_reference_asset_id||asset.id,}).eq("id",existing.id).eq("owner_id",user.id);
         if(updateError)throw updateError;
       }else{
         const {error:createError}=await supabase.from("creative_projects").insert({owner_id:user.id,title,brief:"",workflow_mode:"both_auto",status:"archived",category:candidate.category||"Autre référence",summary:candidate.summary||"",selected_reference_asset_id:asset.id,creative_constraints:{sourceProjectId:projectId,sourceFileName:asset.file_name,tags:candidate.tags||[],visualDNA:candidate.visualDNA||""}});
@@ -129,7 +129,8 @@ export default function Dashboard(){
     }
     const {data:currentAsset,error:readAssetError}=await supabase.from("project_assets").select("analysis").eq("id",asset.id).eq("owner_id",user.id).single();
     if(readAssetError)throw readAssetError;
-    const {error:markError}=await supabase.from("project_assets").update({analysis:{...(currentAsset?.analysis||{}),projectsSplitAt:new Date().toISOString(),detectedProjects:names}}).eq("id",asset.id).eq("owner_id",user.id);
+    const visualDNA=partialResults.map((raw,index)=>{const item=parseBatchClassification(raw);return "Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"");}).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
+    const {error:markError}=await supabase.from("project_assets").update({analysis:{...(currentAsset?.analysis||{}),summary,visualDNA,projectsSplitAt:new Date().toISOString(),detectedProjects:names}}).eq("id",asset.id).eq("owner_id",user.id);
     if(markError)throw markError;
     await loadProjects();
   };
