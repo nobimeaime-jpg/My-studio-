@@ -377,7 +377,7 @@ export default function Dashboard(){
     const params=new URLSearchParams({referenceUrl:data.signedUrl,referenceName:asset.file_name});
     if(projectTitle)params.set("referenceTitle",projectTitle);
     if(projectCategory)params.set("referenceCategory",projectCategory);
-    if(projectSummary)params.set("referenceSummary",projectSummary.slice(0,3500));
+    if(projectSummary)params.set("referenceSummary",projectSummary.slice(0,12000));
     window.location.href="/?"+params.toString();
   };
 
