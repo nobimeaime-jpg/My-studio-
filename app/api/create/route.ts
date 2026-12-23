@@ -1,9 +1,7 @@
-import { generateText } from "ai";
-
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MODEL = "google/gemini-3.1-flash-image";
+const MODEL = "gemini-3.1-flash-image";
 
 export async function POST(request: Request) {
   try {
@@ -12,7 +10,10 @@ export async function POST(request: Request) {
     const referenceText = String(form.get("referenceText") ?? "").trim();
     const referenceImagesRaw = String(form.get("referenceImages") ?? "[]");
     let referenceImages: string[] = [];
-    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((value): value is string => typeof value === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(value)).slice(0, 4); } catch { /* ignore malformed optional image list */ }
+    try {
+      const parsed = JSON.parse(referenceImagesRaw);
+      if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v)).slice(0, 4);
+    } catch {}
     const brief = String(form.get("brief") ?? "").trim();
     const category = String(form.get("category") ?? "Autre création graphique").trim();
     const analysis = String(form.get("analysis") ?? "").trim();
@@ -20,20 +21,29 @@ export async function POST(request: Request) {
 
     if (!(image instanceof File) && !referenceText && referenceImages.length === 0) return Response.json({ error: "Ajoutez d'abord votre visuel ou document de référence." }, { status: 400 });
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
-    const supportedImage = image instanceof File && ["image/jpeg", "image/png", "image/webp"].includes(image.type);
-    const supportedDocument = image instanceof File && (["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md"));
-    if (image instanceof File && !supportedImage && !supportedDocument) return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT, MD ou DOCX." }, { status: 415 });
-    if (image instanceof File && image.size > 12 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
 
-    const referenceParts: Array<any> = [];
-    if (referenceText) referenceParts.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT WORD FOURNI :\n" + referenceText.slice(0, 250000) });
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    if (!apiKey) return Response.json({ error: "La clé Gemini n'est pas configurée. Ajoutez GEMINI_API_KEY dans Vercel." }, { status: 503 });
+
+    const parts: Array<Record<string, unknown>> = [];
+    if (referenceText) parts.push({ text: "CONTENU DU DOCUMENT WORD FOURNI :\n" + referenceText.slice(0, 250000) });
     if (image instanceof File) {
+      if (image.size > 30 * 1024 * 1024) return Response.json({ error: "Le fichier dépasse 30 Mo." }, { status: 413 });
       const bytes = Buffer.from(await image.arrayBuffer());
-      if (supportedImage) referenceParts.push({ type: "file", data: bytes, mediaType: image.type });
-      else if (image.type === "application/pdf") referenceParts.push({ type: "file", data: bytes, mediaType: "application/pdf" });
-      else referenceParts.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT FOURNI :\n" + bytes.toString("utf8") });
+      if (["image/jpeg", "image/png", "image/webp"].includes(image.type)) {
+        parts.push({ inline_data: { mime_type: image.type, data: bytes.toString("base64") } });
+      } else if (image.type === "application/pdf") {
+        parts.push({ inline_data: { mime_type: "application/pdf", data: bytes.toString("base64") } });
+      } else if (image.type.startsWith("text/") || image.name.toLowerCase().endsWith(".md")) {
+        parts.push({ text: "CONTENU DU DOCUMENT FOURNI :\n" + bytes.toString("utf8").slice(0, 250000) });
+      } else {
+        return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT, MD ou DOCX." }, { status: 415 });
+      }
     }
-    for (const embeddedImage of referenceImages) referenceParts.push({ type: "image", image: embeddedImage });
+    for (const dataUrl of referenceImages) {
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+      if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+    }
 
     const prompt =
       "Tu es un directeur artistique et graphiste senior d’un studio professionnel, expert Photoshop et Illustrator. Conçois un véritable livrable de communication graphique final, pas une illustration décorative, pas un dessin isolé et pas une simple image d’ambiance.\n\n" +
@@ -41,29 +51,52 @@ export async function POST(request: Request) {
       (analysis ? "ANALYSE DE LA RÉFÉRENCE À RESPECTER :\n" + analysis + "\n\n" : "") +
       "AJUSTEMENTS EXPLICITES :\n" + (adjustments || "Aucun ajustement supplémentaire.") + "\n\n" +
       "INSTRUCTIONS PRIORITAIRES :\n" +
-      "- Utilise le fichier joint comme référence principale. S’il s’agit d’une image, reproduis fidèlement son langage graphique : composition, hiérarchie, placement, proportions, rythme, palette, typographie, superpositions, formes, lumière et textures. S’il s’agit d’un document, exploite sa direction artistique, son contenu et sa structure sans inventer d’informations.\n" +
+      "- Utilise les images et documents joints comme références principales. Reproduis fidèlement leur langage graphique : composition, hiérarchie, placement, proportions, rythme, palette, typographie, superpositions, formes, lumière et textures.\n" +
       "- Adapte uniquement les contenus nécessaires au nouveau brief. Ne réinvente pas la direction artistique et ne remplace pas la composition par une mise en page générique.\n" +
-      "- Conserve les caractéristiques qui font l'identité du modèle. Les changements explicitement demandés priment uniquement sur les éléments concernés.\n" +
-      "- Construis une vraie composition de design graphique : format adapté au support, grille, hiérarchie typographique, titres et textes lisibles, blocs d’informations organisés, images intégrées avec intention, marges et alignements maîtrisés, contraste contrôlé et finitions professionnelles. Le résultat doit ressembler à une affiche, une identité visuelle ou un support de communication réellement conçu par un graphiste, jamais à une illustration IA posée seule sur une page.\n" +
+      "- Construis une vraie composition de design graphique : format adapté, grille, hiérarchie typographique, titres et textes lisibles, blocs d’informations organisés, images intégrées avec intention, marges et alignements maîtrisés, contraste contrôlé et finitions professionnelles.\n" +
       "- Respecte exactement les noms, textes et informations fournis. N'ajoute aucun texte, logo, chiffre ou marque inventés. Si un texte exact ne peut pas être rendu correctement, privilégie une zone propre plutôt qu'un faux texte illisible.\n" +
       "- Ne déforme pas les personnes, visages, produits ou objets. N'ajoute pas d'éléments non demandés.\n" +
-      "- Produis un livrable graphique complet et abouti correspondant exactement à la catégorie demandée. Pour une affiche, compose l’affiche entière avec sa hiérarchie et toutes ses informations. Pour une identité visuelle, présente un système de marque cohérent et exploitable, pas seulement un symbole ou un logo isolé. N’ajoute pas de mockup 3D si ce n’est pas demandé. Respecte le format et le rapport visuel de la référence lorsque c’est pertinent. Retourne l’image créée.";
+      "- Pour une affiche, compose l’affiche entière. Pour une identité visuelle, présente un système de marque cohérent et exploitable, pas seulement un symbole isolé. N’ajoute pas de mockup 3D si ce n’est pas demandé. Respecte le format et le rapport visuel de la référence lorsque c’est pertinent. Retourne un véritable livrable graphique.";
 
-    const result = await generateText({
-      model: MODEL,
-      messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...referenceParts] }],
+    parts.unshift({ text: prompt });
+
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: { responseModalities: ["TEXT", "IMAGE"], temperature: 0.7 }
+      }),
+      signal: AbortSignal.timeout(55000)
     });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const apiMessage = payload?.error?.message || "Gemini n'a pas pu créer l'image.";
+      if (response.status === 429 || /quota|resource exhausted|billing/i.test(apiMessage)) return Response.json({ error: "Le quota Gemini est épuisé ou la facturation n'est pas activée pour la génération d'images. Vérifiez les limites de votre clé Google AI Studio. Détail : " + apiMessage }, { status: 429 });
+      if (response.status === 400) return Response.json({ error: "Gemini a refusé le fichier ou les consignes. Essayez une référence plus légère. Détail : " + apiMessage }, { status: 400 });
+      return Response.json({ error: "Erreur Gemini : " + apiMessage }, { status: 502 });
+    }
 
-    const generated = result.files.find((file) => file.mediaType.startsWith("image/"));
-    if (!generated) return Response.json({ error: result.text || "Le moteur n'a pas retourné d'image. Reformulez légèrement les consignes puis réessayez." }, { status: 502 });
+    const responseParts = payload?.candidates?.[0]?.content?.parts || [];
+    const generated = responseParts.find((part: any) => part?.inlineData?.data || part?.inline_data?.data);
+    const imageData = generated?.inlineData || generated?.inline_data;
+    if (!imageData?.data) {
+      const explanation = responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\n");
+      return Response.json({ error: explanation || "Gemini n'a retourné aucune image. Réessayez avec une consigne plus précise." }, { status: 502 });
+    }
 
-    const base64 = Buffer.from(generated.uint8Array).toString("base64");
-    return Response.json({ image: "data:" + generated.mediaType + ";base64," + base64, mediaType: generated.mediaType, note: result.text || "", model: MODEL });
+    const mediaType = imageData.mimeType || imageData.mime_type || "image/png";
+    return Response.json({
+      image: "data:" + mediaType + ";base64," + imageData.data,
+      mediaType,
+      note: responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\n"),
+      model: MODEL,
+      provider: "Gemini"
+    });
   } catch (error) {
-    console.error("My Studio image creation error:", error);
+    console.error("My Studio Gemini image creation error:", error);
     const message = error instanceof Error ? error.message : "Erreur inconnue";
-    if (/VERCEL_OIDC_TOKEN|AI_GATEWAY_API_KEY|authentication|unauthorized/i.test(message)) return Response.json({ error: "Le service de création IA n'est pas authentifié. Vérifiez l'accès AI Gateway du projet Vercel." }, { status: 503 });
-    if (/credit|budget|payment|billing|insufficient/i.test(message)) return Response.json({ error: "Le crédit ou le budget AI Gateway est insuffisant pour créer cette image." }, { status: 402 });
-    return Response.json({ error: "La création n'a pas abouti. Réessayez avec une image plus légère ou des consignes plus précises." }, { status: 502 });
+    if (/timeout|aborted/i.test(message)) return Response.json({ error: "La génération Gemini a dépassé le délai autorisé. Réessayez avec une référence plus légère." }, { status: 504 });
+    return Response.json({ error: "La génération d'image Gemini n'a pas abouti. Vérifiez votre clé API, le quota et le fichier envoyé." }, { status: 502 });
   }
 }
