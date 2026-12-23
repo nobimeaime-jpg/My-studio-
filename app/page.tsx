@@ -123,7 +123,7 @@ export default function Home() {
   const resumeStarted=useRef(false);
   const resumeAttempted=useRef("");
 
-  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"\n\nContexte extrait : "+referenceSummary:""));}if(referenceSummary)setAnalysis(referenceSummary);if(referenceCategory)setCategory(referenceCategory);if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
+  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"\n\nContexte extrait : "+referenceSummary:""));}if(referenceSummary)setAnalysis(referenceSummary);if(referenceCategory)setCategory(referenceCategory);if(referenceSummary&&!cloudUrl){setReference(new File([referenceSummary],(referenceTitle||"reference-projet").replace(/[^a-zA-Z0-9._-]+/g,"-")+".txt",{type:"text/plain"}));setCreatedImage("");setError("");}else if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
 
   useEffect(()=>{
     let active=true;
@@ -167,14 +167,17 @@ export default function Home() {
           source=linkedAsset;
         }
         if(!source)throw new Error("Aucun fichier de référence n’est associé à ce projet.");
-        const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
-        if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
-        const response=await fetch(data.signedUrl);
-        if(!response.ok)throw new Error("Le fichier de référence n’a pas pu être téléchargé.");
-        const blob=await response.blob();
-        setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
         const batchContext=item.cloud.project_assets.map(asset=>asset.analysis?.visualDNA||asset.analysis?.summary||"").filter(Boolean).join("\n\n");
         selectedAnalysis=[item.cloud.summary,batchContext].filter(Boolean).join("\n\n").slice(0,24000);
+        if(selectedAnalysis){setReference(new File([selectedAnalysis],item.cloud.title.replace(/[^a-zA-Z0-9._-]+/g,"-")+".txt",{type:"text/plain"}));}
+        else{
+          const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
+          if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
+          const response=await fetch(data.signedUrl);
+          if(!response.ok)throw new Error("Le fichier de référence n’a pas pu être téléchargé.");
+          const blob=await response.blob();
+          setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
+        }
       }
       setActiveProjectId("");setCreatedImage("");setAnalysis(selectedAnalysis);setApprovedLogoImage("");setBrandAssets([]);
       setHistoryError("Projet ancien sélectionné comme référence. Ton nouveau brief a été conservé.");
