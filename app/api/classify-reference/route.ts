@@ -72,29 +72,36 @@ export async function POST(request: Request) {
     let batchBytes=0;
     for(const item of imageParts){
       const bytes=Math.ceil(item.data.length*3/4);
-      if(batch.length&&(batch.length>=5||batchBytes+bytes>7*1024*1024)){batches.push(batch);batch=[];batchBytes=0;}
+      if(batch.length&&(batch.length>=20||batchBytes+bytes>15*1024*1024)){batches.push(batch);batch=[];batchBytes=0;}
       batch.push(item);batchBytes+=bytes;
     }
     if(batch.length)batches.push(batch);
     const totalBatches=Math.max(1,batches.length);
-    const analyses=await Promise.all(Array.from({length:totalBatches},async(_,index)=>{
-      const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\n"+documentTextParts.join("\n")+"\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
-      for(const image of batches[index]||[])parts.push({inline_data:{mime_type:image.mime_type,data:image.data}});
-      const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,responseMimeType:"application/json",maxOutputTokens:1800}}),
-        signal:AbortSignal.timeout(55000)
-      });
-      const payload=await response.json().catch(()=>({}));
-      if(!response.ok){
-        const message=payload?.error?.message||"Erreur Gemini";
-        if(response.status===429)throw new Error("Quota Gemini atteint au lot "+(index+1)+"/"+totalBatches+". Toutes les images restent archivées ; relancez l'analyse.");
-        throw new Error("Gemini n'a pas pu analyser le lot "+(index+1)+"/"+totalBatches+" : "+message);
-      }
-      const raw=(payload?.candidates?.[0]?.content?.parts||[]).map((part:{text?:string})=>part.text||"").join("").trim();
-      const fence=String.fromCharCode(96).repeat(3);
-      return raw.replace(new RegExp("^"+fence+"(?:json)?","i"),"").replace(new RegExp(fence+"$"),"").trim();
-    }));
+    const analyses:string[]=new Array(totalBatches);
+    const concurrency=5;
+    for(let offset=0;offset<totalBatches;offset+=concurrency){
+      const end=Math.min(totalBatches,offset+concurrency);
+      const results=await Promise.all(Array.from({length:end-offset},async(_,slot)=>{
+        const index=offset+slot;
+        const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\\n"+documentTextParts.join("\\n")+"\\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
+        for(const image of batches[index]||[])parts.push({inline_data:{mime_type:image.mime_type,data:image.data}});
+        const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,responseMimeType:"application/json",maxOutputTokens:1800}}),
+          signal:AbortSignal.timeout(55000)
+        });
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok){
+          const message=payload?.error?.message||"Erreur Gemini";
+          if(response.status===429)throw new Error("Quota Gemini atteint au lot "+(index+1)+"/"+totalBatches+". Toutes les images restent archivées ; relancez l'analyse.");
+          throw new Error("Gemini n'a pas pu analyser le lot "+(index+1)+"/"+totalBatches+" : "+message);
+        }
+        const raw=(payload?.candidates?.[0]?.content?.parts||[]).map((part:{text?:string})=>part.text||"").join("").trim();
+        const fence=String.fromCharCode(96).repeat(3);
+        return raw.replace(new RegExp("^"+fence+"(?:json)?","i"),"").replace(new RegExp(fence+"$"),"").trim();
+      }));
+      results.forEach((value,slot)=>{analyses[offset+slot]=value;});
+    }
     const parsedResults=analyses.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}});
     const primary=parsedResults[0]||{};
     const category=CATEGORIES.includes(primary.category)?primary.category:"Autre référence";
