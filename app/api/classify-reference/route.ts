@@ -55,10 +55,14 @@ export async function POST(request: Request) {
       const text = html.replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
       parts.push({ text: "CONTENU EXTRAIT DU DOCUMENT WORD :\n" + text.slice(0, 180000) });
       const images = [...html.matchAll(/<img[^>]+src=["'](data:image\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)].slice(0, 4);
+      let includedImages = 0;
       for (const match of images) {
         const value = match[1];
         const found = value.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
-        if (found) parts.push({ inline_data: { mime_type: found[1], data: found[2] } });
+        if (found && found[2].length <= 3 * 1024 * 1024 && includedImages < 2) {
+          parts.push({ inline_data: { mime_type: found[1], data: found[2] } });
+          includedImages++;
+        }
       }
     } else if (file.type.startsWith("text/") || name.endsWith(".md")) {
       parts.push({ text: "CONTENU DU DOCUMENT :\n" + Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0, 180000) });
