@@ -21,7 +21,7 @@ Rends une analyse exploitable par un graphiste professionnel, en français, avec
 8. ADAPTATION AU PROJET : comment intégrer le nouveau contenu sans dénaturer la référence.
 9. PLAN DE PRODUCTION : étapes concrètes de conception d'un vrai support graphique.
 10. BRIEF DE PRODUCTION FINAL : instructions complètes pour réaliser le livrable demandé.
-Ne fabrique pas d'informations absentes. Signale les incertitudes. Respecte les textes exacts, les contraintes et les demandes de modification sélective.\`;
+Ne fabrique pas d'informations absentes. Signale les incertitudes. Respecte les textes exacts, les contraintes et les demandes de modification sélective.`;
 
 export async function POST(request: Request) {
   try {
