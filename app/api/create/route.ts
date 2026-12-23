@@ -20,7 +20,6 @@ export async function POST(request: Request) {
     if (image.size > 8 * 1024 * 1024) return Response.json({ error: "L'image dépasse 8 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
 
     const bytes = Buffer.from(await image.arrayBuffer());
-    const dataUrl = "data:" + image.type + ";base64," + bytes.toString("base64");
     const prompt =
       "Tu es un directeur artistique et graphiste senior travaillant dans Photoshop et Illustrator. Crée maintenant un véritable visuel final, pas une description ni une maquette textuelle.\n\n" +
       "CATÉGORIE : " + category + "\n\nBRIEF À INTÉGRER :\n" + brief + "\n\n" +
@@ -37,7 +36,7 @@ export async function POST(request: Request) {
 
     const result = await generateText({
       model: MODEL,
-      messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image", image: dataUrl }] }],
+      messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "file", data: bytes, mediaType: image.type }] }],
     });
 
     const generated = result.files.find((file) => file.mediaType.startsWith("image/"));
