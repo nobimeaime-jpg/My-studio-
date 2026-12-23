@@ -12,6 +12,50 @@ async function putProject(project:SavedProject){const db=await projectDb();retur
 async function dropProject(id:string){const db=await projectDb();return new Promise<void>((resolve,reject)=>{const req=db.transaction(STORE_NAME,"readwrite").objectStore(STORE_NAME).delete(id);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);});}
 function downloadPng(data:string,name:string){const image=new Image();image.onload=()=>{const canvas=document.createElement("canvas");canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const context=canvas.getContext("2d");if(!context)return;context.drawImage(image,0,0);const link=document.createElement("a");link.href=canvas.toDataURL("image/png");link.download=name.endsWith(".png")?name:name+".png";link.click();};image.src=data;}
 function fileToData(file:File):Promise<string>{return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});}
+
+async function compactImage(dataUrl:string):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const image=new Image();
+    image.onload=()=>{
+      const scale=Math.min(1,1280/Math.max(image.naturalWidth,image.naturalHeight));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      const context=canvas.getContext("2d");
+      if(!context){resolve(dataUrl);return;}
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      resolve(canvas.toDataURL("image/jpeg",0.72));
+    };
+    image.onerror=()=>reject(new Error("Une image intégrée au document Word ne peut pas être lue."));
+    image.src=dataUrl;
+  });
+}
+async function appendReference(body:FormData,file:File){
+  if(!file.name.toLowerCase().endsWith(".docx")){body.append("reference",file);return;}
+  const mammoth=await import("mammoth");
+  const converted=await mammoth.convertToHtml(
+    {arrayBuffer:await file.arrayBuffer()},
+    {convertImage:mammoth.images.imgElement(async image=>({src:"data:"+image.contentType+";base64,"+await image.read("base64")}))}
+  );
+  const html=converted.value;
+  const text=html
+    .replace(/<\\/(p|div|h[1-6]|li|tr)>/gi,"\\n")
+    .replace(/<[^>]+>/g," ")
+    .replace(/&nbsp;/g," ")
+    .replace(/&amp;/g,"&")
+    .replace(/&lt;/g,"<")
+    .replace(/&gt;/g,">")
+    .replace(/&quot;/g,'"')
+    .replace(/&#39;/g,"'")
+    .replace(/[ \\t]+/g," ")
+    .replace(/\\n{3,}/g,"\\n\\n")
+    .trim();
+  const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
+  const images=await Promise.all(matches.slice(0,4).map(match=>compactImage(match[1])));
+  body.append("referenceText",text.slice(0,250000));
+  body.append("referenceImages",JSON.stringify(images));
+  body.append("referenceName",file.name);
+}
 async function dataToFile(data:string,name:string){const response=await fetch(data);const blob=await response.blob();return new File([blob],name,{type:blob.type||"image/png"});}
 
 export default function Home() {
@@ -82,7 +126,7 @@ export default function Home() {
     if(!reference||!brief.trim()) return;
     setLoading(true);setError("");setAnalysis("");
     try{
-      const body=new FormData();body.append("reference",reference);body.append("brief",brief);body.append("category",category);
+      const body=new FormData();await appendReference(body,reference);body.append("brief",brief);body.append("category",category);
       const response=await fetch("/api/analyze",{method:"POST",body});
       const data=await response.json();
       if(!response.ok) throw new Error(data.error||"Une erreur est survenue.");
@@ -95,7 +139,7 @@ export default function Home() {
     if(!source||!brief.trim()) return;
     setCreating(true);setCreateError("");setCreatedImage("");
     try{
-      const body=new FormData();body.append("reference",source);body.append("brief",brief);body.append("category",category);body.append("analysis",analysis);body.append("adjustments",adjustments);
+      const body=new FormData();await appendReference(body,source);body.append("brief",brief);body.append("category",category);body.append("analysis",analysis);body.append("adjustments",adjustments);
       const response=await fetch("/api/create",{method:"POST",body});
       const data=await response.json();
       if(!response.ok) throw new Error(data.error||"La création a échoué.");
@@ -119,7 +163,7 @@ export default function Home() {
     <nav className="nav"><a className="brand" href="#"><span className="brandmark"><Aperture size={21}/></span><span>my<span className="brand-light">studio</span><small>CREATIVE WORKSPACE</small></span></a><div className="nav-right"><span className="status"><i/> Espace de création</span><div className="avatar">A</div></div></nav>
     <section className="hero"><div className="eyebrow"><span/> VOTRE ASSISTANT DE DIRECTION ARTISTIQUE</div><h1>Une idée. Une référence.<br/><em>Une création maîtrisée.</em></h1><p className="intro">Déposez un visuel qui vous inspire, décrivez votre projet. My Studio analyse sa direction artistique puis crée une proposition graphique qui respecte l'identité visuelle de votre référence.</p>
       <div className="workspace"><div className="workspace-head"><div><div className="section-kicker">NOUVEAU PROJET</div><h2>Donnez vie à votre direction créative.</h2></div><span className="step">01 <b>/</b> 03</span></div>
-        <div className="form-grid"><div className="field-block"><label>01 — VISUEL DE RÉFÉRENCE <span>Obligatoire</span></label><label className="upload" htmlFor="ref-upload">{reference?<><div className="file-icon"><FileImage/></div><div className="upload-copy"><strong>{reference.name}</strong><small>{(reference.size/1024/1024).toFixed(2)} Mo · Document de référence ajouté</small></div><button type="button" className="remove" onClick={e=>{e.preventDefault();setReference(null);setCreatedImage("");}}><X size={17}/></button></>:<><div className="upload-icon"><ImagePlus size={24}/></div><strong>Importer une référence</strong><small>PNG, JPG, WEBP, PDF, TXT, MD · 12 Mo maximum</small></>}<input id="ref-upload" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,.md" onChange={e=>{setReference(e.target.files?.[0]||null);setCreatedImage("");}} hidden/></label><div className="hint"><ScanEye size={14}/> Analyse les images et documents PDF/TXT/MD. Pour Word ou PowerPoint, exportez le fichier en PDF avant de l’importer.</div></div>
+        <div className="form-grid"><div className="field-block"><label>01 — VISUEL DE RÉFÉRENCE <span>Obligatoire</span></label><label className="upload" htmlFor="ref-upload">{reference?<><div className="file-icon"><FileImage/></div><div className="upload-copy"><strong>{reference.name}</strong><small>{(reference.size/1024/1024).toFixed(2)} Mo · Document de référence ajouté</small></div><button type="button" className="remove" onClick={e=>{e.preventDefault();setReference(null);setCreatedImage("");}}><X size={17}/></button></>:<><div className="upload-icon"><ImagePlus size={24}/></div><strong>Importer une référence</strong><small>PNG, JPG, WEBP, PDF, TXT, MD, DOCX · 30 Mo maximum</small></>}<input id="ref-upload" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,.md,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e=>{const file=e.target.files?.[0]||null;if(file&&file.size>30*1024*1024){setError("Le document dépasse la limite de 30 Mo.");setReference(null);return;}setError("");setReference(file);setCreatedImage("");}} hidden/></label><div className="hint"><ScanEye size={14}/> Les fichiers Word DOCX sont lus directement, avec extraction du texte et des images intégrées. Jusqu’à 30 Mo.</div></div>
         <div className="field-block"><label>02 — VOTRE BRIEF <span>Les détails font la différence</span></label><textarea value={brief} onChange={e=>setBrief(e.target.value)} placeholder="Décrivez ce que vous souhaitez concevoir : thème, textes exacts, format, public cible, éléments à conserver ou à modifier…"/><div className="field-bottom"><span>{brief.length} caractères</span><span>Votre intention créative</span></div></div></div>
         <div className="options"><div className="option"><label>CATÉGORIE DU PROJET</label><select value={category} onChange={e=>setCategory(e.target.value)}><option>Affiche & publicité</option><option>Identité visuelle & logo</option><option>Flyer & dépliant</option><option>Packaging & étiquette</option><option>Réseaux sociaux</option><option>Communication événementielle</option><option>Autre création graphique</option></select></div><div className="option"><label>MÉTHODE DE TRAVAIL</label><div className="mode"><span className="mode-icon"><WandSparkles size={16}/></span><div><b>Both Auto</b><small>Analyser la référence + adapter au brief</small></div><CheckCircle2 size={17} className="check"/></div></div></div>
         <button className="start" disabled={!reference||brief.trim().length<12||loading} onClick={submit}>{loading?<><LoaderCircle className="spin" size={17}/> Analyse visuelle en cours…</>:<><Sparkles size={17}/> Analyser ma référence <ArrowUpRight size={18}/></>}</button><p className="privacy">L'analyse identifie les caractéristiques visuelles à préserver et les adaptations nécessaires.</p>
