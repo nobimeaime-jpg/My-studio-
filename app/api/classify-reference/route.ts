@@ -7,9 +7,11 @@ const CATEGORIES = ["Identité visuelle", "Affiche & flyer", "Communication digi
 export async function POST(request: Request) {
   try {
     let file: File;
+    let requestedBatchIndex: number | null = null;
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
       const input = await request.json();
+      if (Number.isInteger(input?.batchIndex)) requestedBatchIndex = Number(input.batchIndex);
       const fileUrl = String(input?.fileUrl || "");
       const fileName = String(input?.fileName || "reference");
       const fileType = String(input?.fileType || "application/octet-stream");
@@ -77,10 +79,13 @@ export async function POST(request: Request) {
     }
     if(batch.length)batches.push(batch);
     const totalBatches=Math.max(1,batches.length);
+    if(requestedBatchIndex!==null&& (requestedBatchIndex<0||requestedBatchIndex>=totalBatches)) return Response.json({error:"Numéro de lot invalide.",totalBatches},{status:400});
     const analyses:string[]=new Array(totalBatches);
-    const concurrency=3;
-    for(let offset=0;offset<totalBatches;offset+=concurrency){
-      const end=Math.min(totalBatches,offset+concurrency);
+    const concurrency=requestedBatchIndex===null?3:1;
+    const firstOffset=requestedBatchIndex===null?0:requestedBatchIndex;
+    const lastOffset=requestedBatchIndex===null?totalBatches:requestedBatchIndex+1;
+    for(let offset=firstOffset;offset<lastOffset;offset+=concurrency){
+      const end=Math.min(lastOffset,offset+concurrency);
       const results=await Promise.all(Array.from({length:end-offset},async(_,slot)=>{
         const index=offset+slot;
         const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\n"+documentTextParts.join("\n")+"\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
@@ -111,6 +116,9 @@ export async function POST(request: Request) {
         return raw.replace(new RegExp("^"+fence+"(?:json)?","i"),"").replace(new RegExp(fence+"$"),"").trim();
       }));
       results.forEach((value,slot)=>{analyses[offset+slot]=value;});
+    }
+    if(requestedBatchIndex!==null){
+      return Response.json({batchIndex:requestedBatchIndex,totalBatches,imageCount:imageParts.length,batchResult:analyses[requestedBatchIndex]||"",model:MODEL});
     }
     const parsedResults=analyses.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}});
     const primary=parsedResults[0]||{};
