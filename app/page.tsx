@@ -129,7 +129,7 @@ export default function Home() {
       const {data:{user}}=await supabase.auth.getUser();
       if(!user)return;
       const {data,error:queryError}=await supabase.from("creative_projects")
-        .select("id,title,category,brief,summary,project_assets(file_name,storage_path,asset_role,tags)")
+        .select("id,title,category,brief,summary,project_assets!project_assets_project_owner_fkey(file_name,storage_path,asset_role,tags)")
         .eq("owner_id",user.id).order("updated_at",{ascending:false});
       if(active&&!queryError)setCloudProjects((data||[]) as CloudProject[]);
     };
