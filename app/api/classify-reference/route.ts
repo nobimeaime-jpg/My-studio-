@@ -85,17 +85,27 @@ export async function POST(request: Request) {
         const index=offset+slot;
         const parts:Array<Record<string,unknown>>=[{text:basePrompt+"\n"+documentTextParts.join("\n")+"\nLot visuel "+(index+1)+"/"+totalBatches+". Analyse tous les visuels de ce lot. Indique précisément les éléments propres à chaque image."}];
         for(const image of batches[index]||[])parts.push({inline_data:{mime_type:image.mime_type,data:image.data}});
-        const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
-          method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,responseMimeType:"application/json",maxOutputTokens:1800}}),
-          signal:AbortSignal.timeout(55000)
-        });
-        const payload=await response.json().catch(()=>({}));
-        if(!response.ok){
+        let response:Response;
+        let payload:any={};
+        for(let attempt=0;attempt<3;attempt++){
+          response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
+            method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,responseMimeType:"application/json",maxOutputTokens:1800}}),
+            signal:AbortSignal.timeout(50000)
+          });
+          payload=await response.json().catch(()=>({}));
+          if(response.ok)break;
           const message=payload?.error?.message||"Erreur Gemini";
+          const temporary=[500,502,503,504].includes(response.status)||/high demand|temporarily|try again later|overloaded/i.test(message);
+          const quota=response.status===429&&!/quota|resource exhausted|billing/i.test(message);
+          if(attempt<2&&(temporary||quota)){
+            await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+            continue;
+          }
           if(response.status===429)throw new Error("Quota Gemini atteint au lot "+(index+1)+"/"+totalBatches+". Toutes les images restent archivées ; relancez l'analyse.");
           throw new Error("Gemini n'a pas pu analyser le lot "+(index+1)+"/"+totalBatches+" : "+message);
         }
+        if(!response!.ok)throw new Error("Gemini n'a pas pu analyser le lot "+(index+1)+"/"+totalBatches+". Réessayez l'analyse ; les images restent archivées.");
         const raw=(payload?.candidates?.[0]?.content?.parts||[]).map((part:{text?:string})=>part.text||"").join("").trim();
         const fence=String.fromCharCode(96).repeat(3);
         return raw.replace(new RegExp("^"+fence+"(?:json)?","i"),"").replace(new RegExp(fence+"$"),"").trim();
