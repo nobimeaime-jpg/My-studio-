@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
     if (!apiKey) return Response.json({ error: "Clé Gemini non configurée." }, { status: 503 });
 
-    const basePrompt = "Tu es archiviste et directeur artistique senior. Analyse toutes les informations et toutes les images fournies, sans en ignorer volontairement. Classe ce document ou projet graphique pour une bibliothèque de références. Réponds UNIQUEMENT en JSON valide avec category (choisir exactement une catégorie : " + CATEGORIES.join(" | ") + "), projectTitle (titre court et précis, sans extension), summary (résumé factuel), tags (5 à 10 mots-clés), visualDNA (composition, typographie, palette, style, éléments distinctifs). Le document peut contenir plusieurs projets : identifie-les dans summary et tags, et signale les différents univers visuels. Ne devine pas ce qui n'est pas visible. Nom du fichier : " + file.name;
+    const basePrompt = "Tu es archiviste et directeur artistique senior. Analyse toutes les informations et toutes les images fournies, sans en ignorer volontairement. Classe ce document ou projet graphique pour une bibliothèque de références. Réponds UNIQUEMENT en JSON valide avec category (choisir exactement une catégorie : " + CATEGORIES.join(" | ") + "), projectTitle (nom réel et distinctif de la marque, du client, de l'événement ou du projet visible ; ne jamais utiliser le nom du fichier, 'modèle alimenté IA', 'collection' ou un titre générique si un nom est visible), summary (résumé factuel), tags (5 à 10 mots-clés), visualDNA (composition, typographie, palette, style, éléments distinctifs). Si le lot contient plusieurs créations ou clients, indique dans projectTitle les noms principaux séparés par ' · ' et distingue chaque univers dans summary. Si aucun nom n'est lisible, donne un intitulé descriptif précis lié au secteur et au support. Ne devine pas ce qui n'est pas visible. Nom du fichier : " + file.name;
     const name = file.name.toLowerCase();
     const documentTextParts: string[] = [];
     const imageParts: Array<{mime_type:string;data:string}> = [];
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
     if(requestedBatchIndex!==null){
       return Response.json({batchIndex:requestedBatchIndex,totalBatches,imageCount:imageParts.length,batchResult:analyses[requestedBatchIndex]||"",model:MODEL});
     }
-    const parsedResults=analyses.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}});
+    const parsedResults=analyses.map(value=>{let parsed:any=value;for(let attempt=0;attempt<3&&typeof parsed==="string";attempt++){try{parsed=JSON.parse(parsed)}catch{return {summary:String(parsed)}}}return parsed&&typeof parsed==="object"?parsed:{summary:String(parsed??"")};});
     const primary=parsedResults[0]||{};
     const category=CATEGORIES.includes(primary.category)?primary.category:"Autre référence";
     const allTags=[...new Set(parsedResults.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
