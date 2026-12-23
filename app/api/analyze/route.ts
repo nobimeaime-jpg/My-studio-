@@ -34,7 +34,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "Décrivez votre projet en au moins 12 caractères." }, { status: 400 });
     }
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(image.type);
-    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || /\\.md$/i.test(image.name);
+    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md");
     if (!supportedImage && !supportedDocument) {
       return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
     }
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       ? { type: "image" as const, image: `data:${image.type};base64,${bytes.toString("base64")}` }
       : image.type === "application/pdf"
         ? { type: "file" as const, data: bytes, mediaType: "application/pdf" }
-        : { type: "text" as const, text: "\\n\\nCONTENU DU DOCUMENT DE RÉFÉRENCE :\\n" + bytes.toString("utf8") };
+        : { type: "text" as const, text: "\n\nCONTENU DU DOCUMENT DE RÉFÉRENCE :\n" + bytes.toString("utf8") };
     const { text, usage } = await generateText({
       model: MODEL,
       system: SYSTEM_PROMPT,
