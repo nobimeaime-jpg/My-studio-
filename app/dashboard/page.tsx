@@ -8,7 +8,7 @@ import { Upload } from "tus-js-client";
 type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; tags:string[]; analysis:any };
 type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; project_assets:Asset[] };
 type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string };
-const CATEGORIES=["Toutes les catégories","Identité visuelle","Affiche & flyer","Communication digitale","Packaging & étiquettes","Édition & document","Signalétique & enseigne","Photographie & retouche","Illustration","Publicité & campagne","Présentation & portfolio","Typographie & logo","Autre référence","À classer"];
+const CATEGORIES=["Toutes les catégories","Identité visuelle","Affiche & flyer","Communication digitale","Packaging & étiquettes","Édition & document","Signalétique & enseigne","Photographie & retouche","Illustration","Publicité & campagne","Présentation & portfolio","Typographie & logo","Autre référence","Collection multi-supports","À classer"];
 const MAX_FILE = 30 * 1024 * 1024;
 const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
 
@@ -42,7 +42,7 @@ export default function Dashboard(){
 
   const loadProjects=useCallback(async()=>{
     if(!user)return;
-    setLoading(true);setError("");
+    setLoading(true);
     const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,category,summary,status,created_at,project_assets(id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis)").eq("owner_id",user.id).order("created_at",{ascending:false});
     if(queryError)setError("Impossible de charger la bibliothèque : "+queryError.message);
     else setProjects((data||[]) as Project[]);
@@ -144,7 +144,9 @@ export default function Dashboard(){
         }catch(classificationError){
           const message=classificationError instanceof Error?classificationError.message:"Analyse non disponible.";
           await supabase.from("project_assets").update({tags:["reference","archive","a-classer"],analysis:{status:"failed",error:message}}).eq("id",asset.id);
-          await supabase.from("creative_projects").update({category:"À classer",summary:"Fichier archivé. Classement automatique à relancer : "+message}).eq("id",project.id);
+          const previousCategories=[...new Set(classifications.map(item=>item.category))];
+          const previousSummary=classifications.map(item=>item.summary).filter(Boolean).join("\n\n");
+          await supabase.from("creative_projects").update({category:previousCategories.length===1?previousCategories[0]:previousCategories.length>1?"Collection multi-supports":"À classer",summary:(previousSummary?previousSummary+"\n\n":"")+"Classement à relancer pour "+file.name+" : "+message}).eq("id",project.id);
           setError("Le fichier est bien enregistré, mais Gemini n’a pas pu le classer : "+message);
         }
       }
