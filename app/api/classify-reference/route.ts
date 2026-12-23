@@ -92,7 +92,7 @@ export async function POST(request: Request) {
         for(const image of batches[index]||[])parts.push({inline_data:{mime_type:image.mime_type,data:image.data}});
         let response:Response;
         let payload:any={};
-        for(let attempt=0;attempt<3;attempt++){
+        for(let attempt=0;attempt<5;attempt++){
           response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent?key="+encodeURIComponent(apiKey),{
             method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.2,responseMimeType:"application/json",maxOutputTokens:1800}}),
@@ -103,8 +103,9 @@ export async function POST(request: Request) {
           const message=payload?.error?.message||"Erreur Gemini";
           const temporary=[500,502,503,504].includes(response.status)||/high demand|temporarily|try again later|overloaded/i.test(message);
           const quota=response.status===429&&!/quota|resource exhausted|billing/i.test(message);
-          if(attempt<2&&(temporary||quota)){
-            await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+          if(attempt<4&&(temporary||quota)){
+            const delay=Math.min(12000,2000*Math.pow(2,attempt));
+            await new Promise(resolve=>setTimeout(resolve,delay));
             continue;
           }
           if(response.status===429)throw new Error("Quota Gemini atteint au lot "+(index+1)+"/"+totalBatches+". Toutes les images restent archivées ; relancez l'analyse.");
