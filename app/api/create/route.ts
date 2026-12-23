@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
 
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
-    if (!apiKey) return Response.json({ error: "La clé Gemini n'est pas configurée. Ajoutez GEMINI_API_KEY dans Vercel." }, { status: 503 });
+    if (!apiKey && !process.env.OPENAI_API_KEY) return Response.json({ error: "Aucun moteur d’image n’est configuré. Ajoutez une clé API valide dans les variables Vercel." }, { status: 503 });
 
     const parts: Array<Record<string, unknown>> = [];
     if (referenceText) parts.push({ text: "CONTENU DU DOCUMENT WORD FOURNI :\n" + referenceText.slice(0, 250000) });
@@ -101,6 +101,8 @@ export async function POST(request: Request) {
         console.error("My Studio OpenAI image fallback error:", openAIError);
       }
     }
+
+    if (!apiKey) return Response.json({ error: "Le moteur OpenAI n’a pas pu générer le visuel et aucune clé Gemini de secours n’est configurée. Aucun fichier image n’a été créé.", code: "NO_IMAGE_PROVIDER" }, { status: 503 });
 
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
       method: "POST",
