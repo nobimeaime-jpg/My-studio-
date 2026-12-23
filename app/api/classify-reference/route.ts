@@ -135,6 +135,7 @@ export async function POST(request: Request) {
       visualDNA:(visualDescriptions.join("\n\n")||String(primary.visualDNA||"")).slice(0,12000),
       imageCount:imageParts.length,
       analyzedBatches:totalBatches,
+      partialResults:analyses,
       model:MODEL
     });
   } catch (error) {
