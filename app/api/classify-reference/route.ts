@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     if(batch.length)batches.push(batch);
     const totalBatches=Math.max(1,batches.length);
     const analyses:string[]=new Array(totalBatches);
-    const concurrency=5;
+    const concurrency=3;
     for(let offset=0;offset<totalBatches;offset+=concurrency){
       const end=Math.min(totalBatches,offset+concurrency);
       const results=await Promise.all(Array.from({length:end-offset},async(_,slot)=>{
