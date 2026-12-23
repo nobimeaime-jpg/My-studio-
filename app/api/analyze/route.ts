@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
     if (!(image instanceof File) && !referenceText && referenceImages.length === 0) return Response.json({ error: "Ajoutez un document ou un visuel à votre bibliothèque." }, { status: 400 });
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
     if (!apiKey) return Response.json({ error: "La clé Gemini n'est pas configurée. Ajoutez GEMINI_API_KEY dans les variables d’environnement du projet Vercel, puis redéployez." }, { status: 503 });
 
     const parts: Array<Record<string, unknown>> = [
