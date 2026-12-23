@@ -1,27 +1,22 @@
-import { generateText } from "ai";
-
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MODEL = "deepseek/deepseek-v4-flash-vision-exp";
+const MODEL = "gemini-2.5-flash";
 
-const SYSTEM_PROMPT = `Tu es le directeur artistique principal et graphiste senior de My Studio. Tu conçois de vrais projets de communication visuelle professionnels : affiches publicitaires, campagnes, identités visuelles complètes, flyers, dépliants, packaging, supports éditoriaux et déclinaisons de marque.
-Tu n'es PAS un générateur d'illustrations décoratives. Tu dois raisonner comme un studio graphique qui prépare un livrable de communication final, lisible, structuré, commercialement crédible et prêt à être finalisé dans Photoshop ou Illustrator.
-Traite les références fournies comme une bibliothèque de direction artistique : observe précisément les signatures récurrentes, les grilles, proportions, hiérarchies, palettes, typographies, traitements photo, détourage, textures, formes, marges et finitions. Ne te contente jamais de dire style moderne ou premium sans décrire les choix visuels concrets.
-Distingue les éléments à reproduire fidèlement, les éléments à adapter et les éléments à ne jamais modifier. Lorsque plusieurs références sont fournies, identifie ce qui est commun et ce qui est propre à chaque projet, sans fusionner arbitrairement des identités différentes.
-Pour une affiche, analyse la composition comme une vraie affiche : accroche, titre, informations, blocs de contenu, images, ordre de lecture, coordonnées, appel à l'action et équilibre de l'ensemble. Pour une identité visuelle, analyse le système de marque et ses applications, pas seulement le logo.
-Rends une analyse exploitable par un graphiste professionnel, en français, avec ces rubriques :
-1. ADN ET SIGNATURE VISUELLE : intention, positionnement, ambiance et caractéristiques distinctives.
-2. ARCHITECTURE DE COMPOSITION : format, grille, zones, alignements, proportions, marges, hiérarchie et parcours de lecture.
-3. SYSTÈME TYPOGRAPHIQUE : styles, graisses, tailles relatives, contrastes, alignements, effets et règles d'usage.
-4. PALETTE ET MATIÈRES : couleurs dominantes et secondaires, codes estimés si possibles, fonds, contrastes, textures et finitions.
-5. PHOTOGRAPHIES ET ÉLÉMENTS VISUELS : sujets, cadrages, détourage, lumière, intégration, ombres et cohérence des images.
-6. DÉTAILS DE FABRICATION : filets, cadres, formes, motifs, espacements, micro-détails et qualité d'exécution.
-7. ÉLÉMENTS À CONSERVER : liste précise des caractéristiques non négociables.
-8. ADAPTATION AU PROJET : comment intégrer le nouveau contenu sans dénaturer la référence.
-9. PLAN DE PRODUCTION : étapes concrètes de conception d'un vrai support graphique.
-10. BRIEF DE PRODUCTION FINAL : instructions complètes pour réaliser le livrable demandé.
-Ne fabrique pas d'informations absentes. Signale les incertitudes. Respecte les textes exacts, les contraintes et les demandes de modification sélective.`;
+const SYSTEM_PROMPT = `Tu es le directeur artistique principal et graphiste senior de My Studio. Tu analyses de vrais projets de communication visuelle : affiches, campagnes, identités visuelles, flyers, dépliants, packaging et supports éditoriaux. Tu n'es pas un générateur d'illustrations.
+Étudie précisément les références : ADN visuel, composition, grille, proportions, hiérarchie, typographies, palette, photographie, détourage, textures, formes, marges, finitions et détails. Identifie ce qui doit être reproduit fidèlement, ce qui peut être adapté et ce qui ne doit jamais être modifié. Si plusieurs références sont fournies, distingue leurs signatures sans fusionner arbitrairement leurs identités.
+Rends une analyse professionnelle en français, structurée ainsi :
+1. ADN ET SIGNATURE VISUELLE
+2. ARCHITECTURE DE COMPOSITION
+3. SYSTÈME TYPOGRAPHIQUE
+4. PALETTE ET MATIÈRES
+5. PHOTOGRAPHIES ET ÉLÉMENTS VISUELS
+6. DÉTAILS DE FABRICATION
+7. ÉLÉMENTS À CONSERVER
+8. PISTES D'ADAPTATION
+9. PLAN DE PRODUCTION
+10. FICHE DE RÉFÉRENCE RÉUTILISABLE
+Ne fabrique aucune information absente. Signale les incertitudes. Décris des choix graphiques concrets et exploitables, pas des qualificatifs vagues.`;
 
 export async function POST(request: Request) {
   try {
@@ -30,54 +25,56 @@ export async function POST(request: Request) {
     const referenceText = String(form.get("referenceText") ?? "").trim();
     const referenceImagesRaw = String(form.get("referenceImages") ?? "[]");
     let referenceImages: string[] = [];
-    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((value): value is string => typeof value === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(value)).slice(0, 4); } catch { /* ignore malformed optional image list */ }
+    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v)).slice(0, 4); } catch {}
     const brief = String(form.get("brief") ?? "").trim();
-    const category = String(form.get("category") ?? "Autre création graphique").trim();
+    const category = String(form.get("category") ?? "Référence de la bibliothèque").trim();
 
-    if (!(image instanceof File) && !referenceText && referenceImages.length === 0) {
-      return Response.json({ error: "Ajoutez un visuel ou un document de référence pour lancer son analyse." }, { status: 400 });
-    }
-    if (!brief || brief.length < 12) {
-      return Response.json({ error: "Décrivez votre projet en au moins 12 caractères." }, { status: 400 });
-    }
-    const supportedImage = image instanceof File && ["image/jpeg", "image/png", "image/webp"].includes(image.type);
-    const supportedDocument = image instanceof File && (["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md"));
-    if (image instanceof File && !supportedImage && !supportedDocument) {
-      return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
-    }
-    if (image instanceof File && image.size > 12 * 1024 * 1024) {
-      return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
-    }
+    if (!(image instanceof File) && !referenceText && referenceImages.length === 0) return Response.json({ error: "Ajoutez un document ou un visuel à votre bibliothèque." }, { status: 400 });
 
-    const referenceContent: Array<any> = [];
-    if (referenceText) referenceContent.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT WORD DE RÉFÉRENCE :\n" + referenceText.slice(0, 250000) });
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    if (!apiKey) return Response.json({ error: "La clé Gemini n'est pas configurée. Ajoutez GEMINI_API_KEY dans les variables d’environnement du projet Vercel, puis redéployez." }, { status: 503 });
+
+    const parts: Array<Record<string, unknown>> = [
+      { text: SYSTEM_PROMPT + "\n\nCATÉGORIE : " + category + "\n\nINTENTION / CONTEXTE : " + (brief || "Analyse cette référence pour l'archiver dans ma bibliothèque de projets. Je veux pouvoir réutiliser fidèlement sa direction artistique pour de futurs projets.") + "\n\nAnalyse les éléments réellement visibles et fournis. Si c'est un document de plusieurs pages, prends en compte le contenu et les images transmis." }
+    ];
+    if (referenceText) parts.push({ text: "CONTENU EXTRAIT DU DOCUMENT WORD :\n" + referenceText.slice(0, 250000) });
     if (image instanceof File) {
       const bytes = Buffer.from(await image.arrayBuffer());
-      if (supportedImage) referenceContent.push({ type: "image", image: `data:${image.type};base64,${bytes.toString("base64")}` });
-      else if (image.type === "application/pdf") referenceContent.push({ type: "file", data: bytes, mediaType: "application/pdf" });
-      else referenceContent.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT DE RÉFÉRENCE :\n" + bytes.toString("utf8") });
+      if (["image/jpeg", "image/png", "image/webp"].includes(image.type)) {
+        parts.push({ inline_data: { mime_type: image.type, data: bytes.toString("base64") } });
+      } else if (image.type === "application/pdf") {
+        parts.push({ inline_data: { mime_type: "application/pdf", data: bytes.toString("base64") } });
+      } else if (image.type.startsWith("text/") || image.name.toLowerCase().endsWith(".md")) {
+        parts.push({ text: "CONTENU DU DOCUMENT :\n" + bytes.toString("utf8").slice(0, 250000) });
+      } else {
+        return Response.json({ error: "Format non pris en charge pour l'analyse. Utilisez PNG, JPG, WEBP, PDF, TXT, MD ou DOCX." }, { status: 415 });
+      }
     }
-    for (const embeddedImage of referenceImages) referenceContent.push({ type: "image", image: embeddedImage });
-    const { text, usage } = await generateText({
-      model: MODEL,
-      system: SYSTEM_PROMPT,
-      messages: [{
-        role: "user",
-        content: [
-          { type: "text", text: `CATÉGORIE : ${category}\n\nBRIEF DU CLIENT :\n${brief}\n\nAnalyse le fichier de référence joint (image ou document). S’il s’agit d’un document, identifie son contenu, sa structure, ses choix graphiques et les éléments à reprendre. Construis un plan de reproduction fidèle adapté à ce brief.` },
-          ...referenceContent,
-        ],
-      }],
-      temperature: 0.35,
-    });
+    for (const dataUrl of referenceImages) {
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+      if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+    }
 
-    return Response.json({ analysis: text, model: MODEL, usage });
-  } catch (error) {
-    console.error("My Studio analysis error:", error);
-    const message = error instanceof Error ? error.message : "Erreur inconnue";
-    if (/VERCEL_OIDC_TOKEN|AI_GATEWAY_API_KEY|authentication|unauthorized/i.test(message)) {
-      return Response.json({ error: "Le service IA n'est pas encore authentifié sur Vercel. Activez l'accès AI Gateway pour ce projet." }, { status: 503 });
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.35, maxOutputTokens: 8192 } }),
+      signal: AbortSignal.timeout(55000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const apiMessage = payload?.error?.message || "Gemini n'a pas pu analyser le document.";
+      if (response.status === 429 || /quota|resource exhausted|billing/i.test(apiMessage)) return Response.json({ error: "Le quota Gemini est momentanément épuisé ou la facturation Gemini n'est pas activée pour cette clé. Vérifiez le quota du projet Google AI Studio." }, { status: 429 });
+      if (response.status === 400) return Response.json({ error: "Gemini a refusé ce fichier ou son format. Essayez un PDF ou une image plus légère. Détail : " + apiMessage }, { status: 400 });
+      return Response.json({ error: "Erreur Gemini : " + apiMessage }, { status: 502 });
     }
-    return Response.json({ error: "L'analyse n'a pas abouti. Vérifiez votre image et réessayez." }, { status: 502 });
+    const text = (payload?.candidates?.[0]?.content?.parts || []).map((part: { text?: string }) => part.text || "").join("\n").trim();
+    if (!text) return Response.json({ error: "Gemini n'a retourné aucune analyse. Essayez avec un document plus lisible." }, { status: 502 });
+    return Response.json({ analysis: text, model: MODEL, provider: "Gemini" });
+  } catch (error) {
+    console.error("My Studio Gemini analysis error:", error);
+    const message = error instanceof Error ? error.message : "Erreur inconnue";
+    if (/timeout|aborted/i.test(message)) return Response.json({ error: "L'analyse a dépassé le délai autorisé. Essayez de fractionner le document ou de réduire sa taille." }, { status: 504 });
+    return Response.json({ error: "L'analyse Gemini n'a pas abouti. Vérifiez le fichier et réessayez." }, { status: 502 });
   }
 }
