@@ -182,12 +182,12 @@ export default function Dashboard(){
     const previous=asset.analysis||{};
     const completedBatches:number[]=Array.isArray(previous.completedBatches)?previous.completedBatches:[];
     const partialResults:string[]=Array.isArray(previous.partialResults)?previous.partialResults:[];
+    let totalBatches=Number(previous.totalBatches)||0;
+    let imageCount=Number(previous.imageCount)||0;
+    const results=[...partialResults];
     try{
       const {data:signed,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(asset.storage_path,600);
       if(signedError||!signed?.signedUrl)throw signedError||new Error("Lien temporaire de lecture indisponible.");
-      let totalBatches=Number(previous.totalBatches)||0;
-      let imageCount=Number(previous.imageCount)||0;
-      const results=[...partialResults];
       for(let batchIndex=0;batchIndex<(totalBatches||1);batchIndex++){
         if(completedBatches.includes(batchIndex))continue;
         setUploadPhase("classify");
