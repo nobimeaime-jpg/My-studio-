@@ -240,9 +240,7 @@ export default function Home() {
         body.set("referenceImages",JSON.stringify([...attached,logoData]));
         body.append("category","Identité visuelle & logo");
         body.append("brief","PROJET D'IDENTITÉ VISUELLE COMPLET — "+brief+". LIVRABLE À PRODUIRE : "+asset.title+". "+asset.instruction+" IMPORTANT : toutes les images et pages jointes proviennent du même projet de référence. Étudie-les ensemble pour retrouver le système graphique global, les constantes et les variations entre supports. Le logo joint en complément est le logo officiel validé : respecter fidèlement son dessin, ses proportions, ses couleurs et sa typographie. Décliner le projet complet, pas une image isolée.");
-        body.append("analysis",analysis+"
-
-RÉFÉRENCE GLOBALE : utiliser l'ensemble des supports et visuels du document source comme un seul corpus de direction artistique. Identifier les règles communes de marque et les appliquer au livrable demandé.");
+        body.append("analysis",analysis+"\n\nRÉFÉRENCE GLOBALE : utiliser l'ensemble des supports et visuels du document source comme un seul corpus de direction artistique. Identifier les règles communes de marque et les appliquer au livrable demandé.");
         body.append("adjustments","Le logo joint est validé et non modifiable. Ne pas se limiter au logo : conserver la cohérence avec toutes les créations du projet source (composition, palette, typographies, motifs, iconographie, rythme et ton). Chaque livrable doit être un vrai support graphique professionnel, propre, lisible et prêt à être finalisé pour impression ou publication.");
         const response=await fetch("/api/create",{method:"POST",body});
         const data=await response.json();
