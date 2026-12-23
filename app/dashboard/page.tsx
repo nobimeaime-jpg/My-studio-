@@ -226,7 +226,7 @@ export default function Dashboard(){
       }
       setUploadPercent(100);setUploadPhase("done");
       setUploadProgress(savedCount+" fichier(s) enregistré(s) dans la bibliothèque. Classement terminé ou à relancer pour les fichiers en erreur.");
-      if(!stagingAssigned){await supabase.from("creative_projects").delete().eq("id",project.id).eq("owner_id",user.id);}
+      if(!stagingAssigned){const {count:remainingAssets}=await supabase.from("project_assets").select("id",{count:"exact",head:true}).eq("project_id",project.id).eq("owner_id",user.id);if(!remainingAssets)await supabase.from("creative_projects").delete().eq("id",project.id).eq("owner_id",user.id);}
       setProjectTitle("");
       setUploading(false);
       void loadProjects();
@@ -284,7 +284,7 @@ export default function Dashboard(){
       const projectCategories=[...new Set(otherAssets.map(item=>item.analysis?.category).filter(Boolean).concat(category))];
       const summaries=otherAssets.map(item=>item.analysis?.summary).filter(Boolean);
       summaries.push(summary);
-      const {error:projectError}=await supabase.from("creative_projects").update({category:projectCategories.length===1?projectCategories[0]:"Collection multi-supports",summary:summaries.join("\n\n").slice(0,12000)}).eq("id",project.id).eq("owner_id",user.id);
+      const {error:projectError}=await supabase.from("creative_projects").update({title:project.title==="modèle alimenté IA"||project.title==="À classer"?String(primary.projectTitle||project.title):project.title,category:projectCategories.length===1?projectCategories[0]:"Collection multi-supports",summary:summaries.join("\n\n").slice(0,12000)}).eq("id",project.id).eq("owner_id",user.id);
       if(projectError)throw projectError;
       await loadProjects();
       setUploadProgress("Analyse terminée : "+asset.file_name+" · "+imageCount+" visuel(s) extrait(s), "+totalBatches+" lot(s) analysé(s).");
