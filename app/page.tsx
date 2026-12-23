@@ -8,7 +8,7 @@ type BrandAsset = { id:string; title:string; image:string; updatedAt:number };
 type PlannedAsset = { id:string; title:string; instruction:string };
 type SavedReference = { id:string; name:string; type:string; size:number; data:Blob; updatedAt:number };
 type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string|Blob; referenceName?:string; createdImage:string; updatedAt:number };
-type CloudProject = {id:string;title:string;category:string;brief:string;summary:string|null;project_assets:Array<{file_name:string;storage_path:string;asset_role:string;tags:string[];analysis:any}>};
+type CloudProject = {id:string;title:string;category:string;brief:string;summary:string|null;selected_reference_asset_id:string|null;project_assets:Array<{file_name:string;storage_path:string;asset_role:string;tags:string[];analysis:any}>};
 const DB_NAME="my-studio-local"; const STORE_NAME="projects"; const REFERENCE_STORE="references";
 function projectDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,2);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE_NAME))req.result.createObjectStore(STORE_NAME,{keyPath:"id"});if(!req.result.objectStoreNames.contains(REFERENCE_STORE))req.result.createObjectStore(REFERENCE_STORE,{keyPath:"id"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function listProjects():Promise<SavedProject[]>{const db=await projectDb();return new Promise((resolve,reject)=>{const req=db.transaction(STORE_NAME,"readonly").objectStore(STORE_NAME).getAll();req.onsuccess=()=>resolve((req.result as SavedProject[]).sort((a,b)=>b.updatedAt-a.updatedAt));req.onerror=()=>reject(req.error);});}
@@ -131,7 +131,7 @@ export default function Home() {
       const {data:{user}}=await supabase.auth.getUser();
       if(!user)return;
       const {data,error:queryError}=await supabase.from("creative_projects")
-        .select("id,title,category,brief,summary,project_assets!project_assets_project_owner_fkey(file_name,storage_path,asset_role,tags,analysis)")
+        .select("id,title,category,brief,summary,selected_reference_asset_id,project_assets!project_assets_project_owner_fkey(file_name,storage_path,asset_role,tags,analysis)")
         .eq("owner_id",user.id).order("updated_at",{ascending:false});
       if(active&&!queryError)setCloudProjects((data||[]) as CloudProject[]);
     };
@@ -160,7 +160,12 @@ export default function Home() {
       if(item.local){
         setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));selectedAnalysis=item.local.analysis||"";
       }else if(item.cloud){
-        const source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||item.cloud.project_assets[0];
+        let source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||item.cloud.project_assets[0];
+        if(!source&&item.cloud.selected_reference_asset_id){
+          const {data:linkedAsset,error:linkedError}=await supabase.from("project_assets").select("file_name,storage_path,asset_role,tags,analysis").eq("id",item.cloud.selected_reference_asset_id).single();
+          if(linkedError||!linkedAsset)throw linkedError||new Error("La référence source du projet n’est plus disponible.");
+          source=linkedAsset;
+        }
         if(!source)throw new Error("Aucun fichier de référence n’est associé à ce projet.");
         const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
         if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
