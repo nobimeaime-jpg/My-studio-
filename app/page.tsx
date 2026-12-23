@@ -152,7 +152,7 @@ export default function Home() {
     }).filter(item=>item.score>=2).sort((a,b)=>b.score-a.score).slice(0,3);
   },[brief,savedProjects,cloudProjects]);
 
-  const useSuggestedProject=async(item:ReturnType<typeof suggestedProjects>[number])=>{
+  const useSuggestedProject=async(item:(typeof suggestedProjects)[number])=>{
     try{
       if(item.local){
         setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));
