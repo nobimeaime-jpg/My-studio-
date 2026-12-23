@@ -21,6 +21,7 @@ function parseBatchClassification(value:unknown):any{
   return parsed&&typeof parsed==="object"?parsed:{summary:String(parsed??"")};
 }
 function visualText(value:any){return typeof value==="string"?value:value&&typeof value==="object"?JSON.stringify(value):String(value??"");}
+function needsProjectSplit(summary:string,partialResults:unknown[]){return partialResults.length>1||/plusieurs projets|plusieurs identités|univers professionnels différents|projets distincts|collection variée|clients différents|plusieurs clients/i.test(summary);}
 function readableProjectTitle(item:any,index:number,fileName:string){
   const raw=String(item?.projectTitle||"").replace(/[_-]+/g," ").trim();
   const generic=/^(modele alimente ia|modele alimente|modele|document|reference|projet|collection)$/i.test(raw);
@@ -103,7 +104,7 @@ export default function Dashboard(){
   };
 
   const splitDetectedProjects=async(projectId:string,asset:{id:string;file_name:string;analysis?:any},summary:string,partialResults:string[])=>{
-    if(!user||partialResults.length<2)return;
+    if(!user||!partialResults.length||!needsProjectSplit(summary,partialResults))return;
     const {data:{session}}=await supabase.auth.getSession();
     if(!session?.access_token)throw new Error("Session expirée. Reconnectez-vous pour organiser les projets.");
     const response=await fetch("/api/split-projects",{method:"POST",headers:{"Content-Type":"application/json",authorization:"Bearer "+session.access_token},body:JSON.stringify({summary,partialResults})});
@@ -364,7 +365,7 @@ export default function Dashboard(){
 
   useEffect(()=>{
     if(!user||loading||autoSplitStarted.current)return;
-    const candidate=projects.flatMap(project=>project.project_assets.map(asset=>({project,asset}))).find(({asset})=>asset.analysis?.status==="completed"&&Array.isArray(asset.analysis?.partialResults)&&asset.analysis.partialResults.length>1&&!asset.analysis.projectsSplitAt);
+    const candidate=projects.flatMap(project=>project.project_assets.map(asset=>({project,asset}))).find(({asset})=>asset.analysis?.status==="completed"&&Array.isArray(asset.analysis?.partialResults)&&needsProjectSplit(asset.analysis?.summary||"",asset.analysis.partialResults)&&!asset.analysis.projectsSplitAt);
     if(!candidate)return;
     autoSplitStarted.current=true;
     setUploadPhase("classify");
