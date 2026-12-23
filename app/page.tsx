@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, ScanEye, FileImage, X, CheckCircle2, LoaderCircle, Copy, RotateCcw, Download, Image as ImageIcon, Save, History, Trash2 } from "lucide-react";
 
 
@@ -61,6 +62,39 @@ async function appendReference(body:FormData,file:File){
 }
 async function dataToFile(data:string|Blob,name:string){const blob=data instanceof Blob?data:await (await fetch(data)).blob();return new File([blob],name,{type:blob.type||"application/octet-stream"});}
 
+async function syncProjectToCloud(project:SavedProject):Promise<{synced:boolean;error?:string}>{
+  try{
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError)throw userError;
+    if(!user)return {synced:false};
+    const {error:projectError}=await supabase.from("creative_projects").upsert({
+      id:project.id,owner_id:user.id,title:project.name,brief:project.brief,workflow_mode:"both_auto",
+      status:project.brandAssets?.length===6?"completed":project.approvedLogoImage?"in_progress":"draft",
+      category:project.category,summary:project.analysis.slice(0,12000),
+      creative_constraints:{adjustments:project.adjustments,approvedLogo:!!project.approvedLogoImage}
+    },{onConflict:"id"});
+    if(projectError)throw projectError;
+    const uploadAsset=async(assetId:string,fileName:string,blob:Blob,role:"source"|"output")=>{
+      const safeName=fileName.replace(/[^a-zA-Z0-9._-]+/g,"-");
+      const path=user.id+"/"+project.id+"/"+(role==="source"?"source/":"outputs/")+assetId+"-"+safeName;
+      const {error:uploadError}=await supabase.storage.from("studio-assets").upload(path,blob,{upsert:true,contentType:blob.type||"application/octet-stream"});
+      if(uploadError)throw uploadError;
+      const {error:assetError}=await supabase.from("project_assets").upsert({
+        project_id:project.id,owner_id:user.id,asset_role:role,file_name:fileName,storage_path:path,
+        mime_type:blob.type||"application/octet-stream",file_size:blob.size,
+        analysis:{source:"My Studio",projectName:project.name}
+      },{onConflict:"storage_path"});
+      if(assetError)throw assetError;
+    };
+    const source=project.referenceData instanceof Blob?project.referenceData:await (await fetch(project.referenceData)).blob();
+    await uploadAsset("reference",project.referenceName||"reference",source,"source");
+    if(project.createdImage)await uploadAsset("primary-creation","creation-principale.png",await (await fetch(project.createdImage)).blob(),"output");
+    if(project.approvedLogoImage)await uploadAsset("approved-logo","logo-valide.png",await (await fetch(project.approvedLogoImage)).blob(),"output");
+    for(const asset of project.brandAssets||[])await uploadAsset(asset.id,asset.title+".png",await (await fetch(asset.image)).blob(),"output");
+    return {synced:true};
+  }catch(error){return {synced:false,error:error instanceof Error?error.message:"Erreur de synchronisation cloud."};}
+}
+
 export default function Home() {
   const [reference,setReference]=useState<File|null>(null);
   const [brief,setBrief]=useState("");
@@ -96,6 +130,9 @@ export default function Home() {
       const id=activeProjectId||crypto.randomUUID();
       const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
       await putProject(project);setActiveProjectId(id);setSavedProjects(await listProjects());
+      const cloud=await syncProjectToCloud(project);
+      if(cloud.error)setHistoryError("Projet enregistré localement ; synchronisation cloud en échec : "+cloud.error);
+      else if(cloud.synced)setHistoryError("");
     }catch{setHistoryError("Impossible d’enregistrer ce projet. Vérifiez l’espace de stockage du navigateur.");}
     finally{setSaving(false);}
   };
@@ -114,26 +151,33 @@ export default function Home() {
     if(!reference)return;
     const id=activeProjectId||crypto.randomUUID();
     setActiveProjectId(id);
-    const snapshot:SavedProject={id,name:brief.trim().split("\\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
+    const snapshot:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
     await putProject(snapshot);
     setSavedProjects(await listProjects());
+    const cloud=await syncProjectToCloud(snapshot);
+    if(cloud.error)setHistoryError("Projet conservé localement ; synchronisation cloud en échec : "+cloud.error);
+    else if(cloud.synced)setHistoryError("");
   };
 
-  const createFullIdentity=async(logoData:string)=>{
-    if(brandAssetBusy)return;
-    const deliverables=[
-      {id:"charter",title:"Charte graphique",instruction:"Planche de charte graphique professionnelle : logo officiel, palette avec codes HEX lisibles, typographies et hiérarchie, règles de composition, zones de protection, usages corrects et interdits."},
-      {id:"stationery",title:"Papeterie & supports",instruction:"Système de papeterie réel : carte de visite recto-verso, papier à en-tête et enveloppe, avec mises en page imprimables cohérentes."},
-      {id:"social",title:"Communication digitale",instruction:"Kit digital cohérent : avatar, couverture et plusieurs formats de publications sociales avec une vraie hiérarchie éditoriale."},
-      {id:"packaging",title:"Packaging & étiquettes",instruction:"Applications packaging et étiquettes adaptées précisément à l'activité de la marque, avec informations de produit structurées."},
-      {id:"signage",title:"Signalétique & applications",instruction:"Applications de marque réalistes et cohérentes sur enseigne, vitrine, uniforme ou support pertinent."},
-      {id:"brandbook",title:"Brand book final",instruction:"Présentation complète et professionnelle du système d'identité : logo, palette, typographies, règles, papeterie et applications."}
-    ];
+  const createFullIdentity=async(logoData:string,existingAssets:BrandAsset[]=brandAssets)=>{
+    if(brandAssetBusy||resumeStarted.current)return;
+    resumeStarted.current=true;
+    let completedAssets=[...existingAssets];
     setBrandAssetBusy("all");setBrandBatchProgress("Préparation des livrables…");setCreateError("");
     try{
+      await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:completedAssets});
+      const deliverables=[
+        {id:"charter",title:"Charte graphique",instruction:"Planche de charte graphique professionnelle : logo officiel, palette avec codes HEX lisibles, typographies et hiérarchie, règles de composition, zones de protection, usages corrects et interdits."},
+        {id:"stationery",title:"Papeterie & supports",instruction:"Système de papeterie réel : carte de visite recto-verso, papier à en-tête et enveloppe, avec mises en page imprimables cohérentes."},
+        {id:"social",title:"Communication digitale",instruction:"Kit digital cohérent : avatar, couverture et plusieurs formats de publications sociales avec une vraie hiérarchie éditoriale."},
+        {id:"packaging",title:"Packaging & étiquettes",instruction:"Applications packaging et étiquettes adaptées précisément à l'activité de la marque, avec informations de produit structurées."},
+        {id:"signage",title:"Signalétique & applications",instruction:"Applications de marque réalistes et cohérentes sur enseigne, vitrine, uniforme ou support pertinent."},
+        {id:"brandbook",title:"Brand book final",instruction:"Présentation complète et professionnelle du système d'identité : logo, palette, typographies, règles, papeterie et applications."}
+      ];
       for(let index=0;index<deliverables.length;index++){
         const asset=deliverables[index];
-        setBrandBatchProgress("Création "+(index+1)+"/"+deliverables.length+" — "+asset.title);
+        if(completedAssets.some(item=>item.id===asset.id))continue;
+        setBrandBatchProgress("Création du livrable "+(index+1)+"/"+deliverables.length+" — "+asset.title);
         const source=await dataToFile(logoData,"logo-valide-my-studio.png");
         const body=new FormData();
         body.append("reference",source);
@@ -144,15 +188,22 @@ export default function Home() {
         const response=await fetch("/api/create",{method:"POST",body});
         const data=await response.json();
         if(!response.ok||!data.image)throw new Error(asset.title+" : "+(data.error||"création impossible"));
-        completedAssets=[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...completedAssets.filter(item=>item.id!==asset.id)];\n        setBrandAssets(completedAssets);\n        await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:nextAssets});
+        completedAssets=[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...completedAssets.filter(item=>item.id!==asset.id)];
+        setBrandAssets(completedAssets);
+        await persistProjectSnapshot({approvedLogoImage:logoData,brandAssets:completedAssets});
       }
       setBrandBatchProgress("Identité visuelle complète créée.");
     }catch(e){setCreateError(e instanceof Error?e.message:"La création automatique de l'identité a été interrompue.");}
-    finally{setBrandAssetBusy("");}
+    finally{setBrandAssetBusy("");resumeStarted.current=false;}
   };
-  const approveLogo=()=>{if(createdImage){setApprovedLogoImage(createdImage);setBrandAssets([]);setHistoryError("");void createFullIdentity(createdImage);}};
+  const approveLogo=()=>{if(createdImage){setApprovedLogoImage(createdImage);setBrandAssets([]);setHistoryError("");void createFullIdentity(createdImage,[]);}};
 
-  useEffect(()=>{\n    if(!activeProjectId||!approvedLogoImage||brandAssets.length>=6||brandAssetBusy||resumeStarted.current)return;\n    void createFullIdentity(approvedLogoImage,brandAssets);\n  },[activeProjectId,approvedLogoImage,brandAssets,brandAssetBusy]);\n\n  const createBrandAsset=async(asset:{id:string;title:string;instruction:string})=>{
+  useEffect(()=>{
+    if(!activeProjectId||!approvedLogoImage||brandAssets.length>=6||brandAssetBusy||resumeStarted.current)return;
+    void createFullIdentity(approvedLogoImage,brandAssets);
+  },[activeProjectId,approvedLogoImage,brandAssets,brandAssetBusy]);
+
+  const createBrandAsset=async(asset:{id:string;title:string;instruction:string})=>{
     if(!approvedLogoImage||brandAssetBusy)return;
     setBrandAssetBusy(asset.id);setCreateError("");
     try{
