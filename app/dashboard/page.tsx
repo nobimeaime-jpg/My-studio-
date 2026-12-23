@@ -205,7 +205,7 @@ export default function Dashboard(){
       }
       const parsed=results.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}}).filter(Boolean);
       const primary=parsed.find(item=>item&&typeof item==="object")||{};
-      const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim());
+      const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim().length>0);
       const category=categories[0]||"Autre référence";
       const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
       const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
