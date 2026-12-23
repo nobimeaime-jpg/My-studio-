@@ -45,8 +45,7 @@ async function appendReference(body:FormData,file:File){
   );
   const html=converted.value;
   const text=html
-    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"
-")
+    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"\n")
     .replace(/<[^>]+>/g," ")
     .replace(/&nbsp;/g," ")
     .replace(/&amp;/g,"&")
@@ -55,10 +54,7 @@ async function appendReference(body:FormData,file:File){
     .replace(/&quot;/g,'"')
     .replace(/&#39;/g,"'")
     .replace(/[ \t]+/g," ")
-    .replace(/
-{3,}/g,"
-
-")
+    .replace(/\n{3,}/g,"\n\n")
     .trim();
   const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/[^"']+)["'][^>]*>/gi)];
   const images=await Promise.all(matches.map(match=>compactImage(match[1])));
