@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowUpRight, Aperture, Archive, CloudUpload, FileImage, Fol
 import { Upload } from "tus-js-client";
 
 type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; tags:string[]; analysis:any };
-type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; project_assets:Asset[] };
+type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; selected_reference_asset_id:string|null; referenceAsset?:Asset; project_assets:Asset[] };
 type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string; imageCount?:number; analyzedBatches?:number; partialResults?:string[] };
 const CATEGORIES=["Toutes les catégories","Identité visuelle","Affiche & flyer","Communication digitale","Packaging & étiquettes","Édition & document","Signalétique & enseigne","Photographie & retouche","Illustration","Publicité & campagne","Présentation & portfolio","Typographie & logo","Autre référence","Collection multi-supports","À classer"];
 const MAX_FILE = 30 * 1024 * 1024;
@@ -20,6 +20,7 @@ function parseBatchClassification(value:unknown):any{
   }
   return parsed&&typeof parsed==="object"?parsed:{summary:String(parsed??"")};
 }
+function visualText(value:any){return typeof value==="string"?value:value&&typeof value==="object"?JSON.stringify(value):String(value??"");}
 function readableProjectTitle(item:any,index:number,fileName:string){
   const raw=String(item?.projectTitle||"").replace(/[_-]+/g," ").trim();
   const generic=/^(modele alimente ia|modele alimente|modele|document|reference|projet|collection)$/i.test(raw);
@@ -51,6 +52,7 @@ export default function Dashboard(){
   const [error,setError]=useState("");
   const fileInput=useRef<HTMLInputElement>(null);
   const autoRetryStarted=useRef(false);
+  const autoSplitStarted=useRef(false);
 
   useEffect(()=>{
     supabase.auth.getSession().then(({data})=>{setUser(data.session?.user??null);setSessionReady(true);});
@@ -62,9 +64,18 @@ export default function Dashboard(){
     if(!user)return;
     setLoading(true);
     try{
-      const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,category,summary,status,created_at,project_assets!project_assets_project_owner_fkey(id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis)").eq("owner_id",user.id).order("created_at",{ascending:false});
+      const {data,error:queryError}=await supabase.from("creative_projects").select("id,title,category,summary,status,created_at,selected_reference_asset_id,project_assets!project_assets_project_owner_fkey(id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis)").eq("owner_id",user.id).order("created_at",{ascending:false});
       if(queryError)throw queryError;
-      setProjects((data||[]) as Project[]);
+      const rows=(data||[]) as Project[];
+      const referenceIds=[...new Set(rows.map(project=>project.selected_reference_asset_id).filter((id):id is string=>!!id))];
+      let referenceAssets:Asset[]=[];
+      if(referenceIds.length){
+        const {data:linkedAssets,error:linkedError}=await supabase.from("project_assets").select("id,file_name,file_size,mime_type,storage_path,created_at,tags,analysis").in("id",referenceIds).eq("owner_id",user.id);
+        if(linkedError)throw linkedError;
+        referenceAssets=(linkedAssets||[]) as Asset[];
+      }
+      const referenceById=new Map(referenceAssets.map(asset=>[asset.id,asset]));
+      setProjects(rows.map(project=>({...project,referenceAsset:project.selected_reference_asset_id?referenceById.get(project.selected_reference_asset_id):undefined})));
       setError("");
     }catch(queryError){
       const message=queryError instanceof Error?queryError.message:"Erreur inconnue";
@@ -74,6 +85,7 @@ export default function Dashboard(){
 
   useEffect(()=>{if(user)void loadProjects();else setProjects([]);},[user,loadProjects]);
 
+  const assetsFor=(project:Project)=>project.project_assets?.length?project.project_assets:project.referenceAsset?[project.referenceAsset]:[];
   const totals=useMemo(()=>({projects:projects.length,assets:projects.reduce((n,p)=>n+(p.project_assets?.length||0),0)}),[projects]);
   const visible=useMemo(()=>projects.filter(p=>(categoryFilter==="Toutes les catégories"||p.category===categoryFilter)&&(p.title+" "+p.category+" "+(p.summary||"")+" "+p.project_assets.map(a=>a.file_name+" "+(a.tags||[]).join(" ")).join(" ")).toLowerCase().includes(search.toLowerCase())),[projects,search,categoryFilter]);
 
@@ -88,6 +100,36 @@ export default function Dashboard(){
       else setAuthMessage("Connexion réussie.");
     }catch(e){setAuthMessage(e instanceof Error?e.message:"Connexion impossible.");}
     finally{setAuthBusy(false);}
+  };
+
+  const splitDetectedProjects=async(projectId:string,asset:Asset,summary:string,partialResults:string[])=>{
+    if(!user||partialResults.length<2)return;
+    const response=await fetch("/api/split-projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({summary,partialResults})});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||"Séparation des projets impossible.");
+    const candidates=Array.isArray(result.projects)?result.projects:[];
+    const names:string[]=[];
+    const {data:parent}=await supabase.from("creative_projects").select("title").eq("id",projectId).eq("owner_id",user.id).single();
+    for(const candidate of candidates){
+      const title=String(candidate.title||"").trim();
+      const key=title.toLocaleLowerCase("fr").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/\\s+/g," ");
+      if(!title||title.toLocaleLowerCase("fr")===String(parent?.title||"").toLocaleLowerCase("fr")||names.some(name=>name.toLocaleLowerCase("fr")===title.toLocaleLowerCase("fr")))continue;
+      if(/^(modele alimente ia|modele alimente|document|collection|projet|reference)$/i.test(key))continue;
+      names.push(title);
+      const {data:existing,error:findError}=await supabase.from("creative_projects").select("id,summary,category,selected_reference_asset_id").eq("owner_id",user.id).ilike("title",title).limit(1).maybeSingle();
+      if(findError)throw findError;
+      const mergedSummary=[existing?.summary,candidate.summary].filter(Boolean).join("\\n\\n").slice(0,12000);
+      if(existing){
+        const {error:updateError}=await supabase.from("creative_projects").update({category:candidate.category||existing.category,summary:mergedSummary,selected_reference_asset_id:existing.selected_reference_asset_id||asset.id,creative_constraints:{sourceFileName:asset.file_name,tags:candidate.tags||[],visualDNA:candidate.visualDNA||""}}).eq("id",existing.id).eq("owner_id",user.id);
+        if(updateError)throw updateError;
+      }else{
+        const {error:createError}=await supabase.from("creative_projects").insert({owner_id:user.id,title,brief:"",workflow_mode:"both_auto",status:"archived",category:candidate.category||"Autre référence",summary:candidate.summary||"",selected_reference_asset_id:asset.id,creative_constraints:{sourceProjectId:projectId,sourceFileName:asset.file_name,tags:candidate.tags||[],visualDNA:candidate.visualDNA||""}});
+        if(createError)throw createError;
+      }
+    }
+    const {error:markError}=await supabase.from("project_assets").update({analysis:{...(asset.analysis||{}),projectsSplitAt:new Date().toISOString(),detectedProjects:names}}).eq("id",asset.id).eq("owner_id",user.id);
+    if(markError)throw markError;
+    await loadProjects();
   };
 
   const uploadReferences=async(files:FileList|null)=>{
@@ -178,7 +220,7 @@ export default function Dashboard(){
             category:categories.length===1?categories[0]:categories.length>1?"Collection multi-supports":"Autre référence",
             projectTitle:String(primary.projectTitle||file.name.replace(/\\.[^.]+$/,"")),
             summary:parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
-            tags,visualDNA:parsed.map((item,index)=>"Lot "+(index+1)+" : "+String(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
+            tags,visualDNA:parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
             model,imageCount,analyzedBatches:totalBatches,partialResults:[...partialResults]
           };
           classifications.push(classification);
@@ -276,7 +318,7 @@ export default function Dashboard(){
       const category=categories[0]||"Autre référence";
       const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
       const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
-      const visualDNA=parsed.map((item,index)=>"Lot "+(index+1)+" : "+String(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
+      const visualDNA=parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
       const classification={category,tags,summary,visualDNA,model:previous.model||"gemini-3.5-flash-lite",imageCount,analyzedBatches:totalBatches};
       const {error:updateError}=await supabase.from("project_assets").update({tags:["reference","archive",...tags],analysis:{status:"completed",...classification,completedBatches,partialResults:results,analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
       if(updateError)throw updateError;
