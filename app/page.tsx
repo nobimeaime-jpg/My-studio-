@@ -4,7 +4,7 @@ import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, Sca
 
 
 type BrandAsset = { id:string; title:string; image:string; updatedAt:number };
-type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string; createdImage:string; updatedAt:number };
+type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string; referenceName?:string; createdImage:string; updatedAt:number };
 const DB_NAME="my-studio-local"; const STORE_NAME="projects";
 function projectDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE_NAME))req.result.createObjectStore(STORE_NAME,{keyPath:"id"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function listProjects():Promise<SavedProject[]>{const db=await projectDb();return new Promise((resolve,reject)=>{const req=db.transaction(STORE_NAME,"readonly").objectStore(STORE_NAME).getAll();req.onsuccess=()=>resolve((req.result as SavedProject[]).sort((a,b)=>b.updatedAt-a.updatedAt));req.onerror=()=>reject(req.error);});}
@@ -41,14 +41,14 @@ export default function Home() {
     setSaving(true);setHistoryError("");
     try{
       const id=activeProjectId||crypto.randomUUID();
-      const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
+      const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
       await putProject(project);setActiveProjectId(id);setSavedProjects(await listProjects());
     }catch{setHistoryError("Impossible d’enregistrer ce projet. Vérifiez l’espace de stockage du navigateur.");}
     finally{setSaving(false);}
   };
 
   const openProject=async(project:SavedProject)=>{
-    try{setReference(await dataToFile(project.referenceData,"reference-my-studio.png"));setBrief(project.brief);setCategory(project.category);setAnalysis(project.analysis);setAdjustments(project.adjustments);setCreatedImage(project.createdImage);setApprovedLogoImage(project.approvedLogoImage||"");setBrandAssets(project.brandAssets||[]);setActiveProjectId(project.id);setError("");setCreateError("");setHistoryError("");}
+    try{setReference(await dataToFile(project.referenceData,project.referenceName||"reference-my-studio.png"));setBrief(project.brief);setCategory(project.category);setAnalysis(project.analysis);setAdjustments(project.adjustments);setCreatedImage(project.createdImage);setApprovedLogoImage(project.approvedLogoImage||"");setBrandAssets(project.brandAssets||[]);setActiveProjectId(project.id);setError("");setCreateError("");setHistoryError("");}
     catch{setHistoryError("Ce projet n’a pas pu être restauré.");}
   };
 
