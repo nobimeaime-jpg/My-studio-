@@ -55,7 +55,7 @@ async function appendReference(body:FormData,file:File){
     .replace(/[ \t]+/g," ")
     .replace(/\n{3,}/g,"\n\n")
     .trim();
-  const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
+  const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/[^"']+)["'][^>]*>/gi)];
   const images=await Promise.all(matches.map(match=>compactImage(match[1])));
   body.append("referenceText",text.slice(0,250000));
   body.append("referenceImages",JSON.stringify(images));
