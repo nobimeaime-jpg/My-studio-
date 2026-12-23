@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, ScanEye, FileImage, X, CheckCircle2, LoaderCircle, Copy, RotateCcw, Download, Image as ImageIcon, Save, History, Trash2 } from "lucide-react";
 
 
-type SavedProject = { id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string; createdImage:string; updatedAt:number };
+type BrandAsset = { id:string; title:string; image:string; updatedAt:number };
+type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string; createdImage:string; updatedAt:number };
 const DB_NAME="my-studio-local"; const STORE_NAME="projects";
 function projectDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE_NAME))req.result.createObjectStore(STORE_NAME,{keyPath:"id"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function listProjects():Promise<SavedProject[]>{const db=await projectDb();return new Promise((resolve,reject)=>{const req=db.transaction(STORE_NAME,"readonly").objectStore(STORE_NAME).getAll();req.onsuccess=()=>resolve((req.result as SavedProject[]).sort((a,b)=>b.updatedAt-a.updatedAt));req.onerror=()=>reject(req.error);});}
@@ -28,6 +29,9 @@ export default function Home() {
   const [saving,setSaving]=useState(false);
   const [activeProjectId,setActiveProjectId]=useState("");
   const [historyError,setHistoryError]=useState("");
+  const [approvedLogoImage,setApprovedLogoImage]=useState("");
+  const [brandAssets,setBrandAssets]=useState<BrandAsset[]>([]);
+  const [brandAssetBusy,setBrandAssetBusy]=useState("");
 
   useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));},[]);
 
@@ -36,20 +40,41 @@ export default function Home() {
     setSaving(true);setHistoryError("");
     try{
       const id=activeProjectId||crypto.randomUUID();
-      const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),createdImage,updatedAt:Date.now()};
+      const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
       await putProject(project);setActiveProjectId(id);setSavedProjects(await listProjects());
     }catch{setHistoryError("Impossible d’enregistrer ce projet. Vérifiez l’espace de stockage du navigateur.");}
     finally{setSaving(false);}
   };
 
   const openProject=async(project:SavedProject)=>{
-    try{setReference(await dataToFile(project.referenceData,"reference-my-studio.png"));setBrief(project.brief);setCategory(project.category);setAnalysis(project.analysis);setAdjustments(project.adjustments);setCreatedImage(project.createdImage);setActiveProjectId(project.id);setError("");setCreateError("");setHistoryError("");}
+    try{setReference(await dataToFile(project.referenceData,"reference-my-studio.png"));setBrief(project.brief);setCategory(project.category);setAnalysis(project.analysis);setAdjustments(project.adjustments);setCreatedImage(project.createdImage);setApprovedLogoImage(project.approvedLogoImage||"");setBrandAssets(project.brandAssets||[]);setActiveProjectId(project.id);setError("");setCreateError("");setHistoryError("");}
     catch{setHistoryError("Ce projet n’a pas pu être restauré.");}
   };
 
   const deleteProject=async(id:string)=>{
     try{await dropProject(id);setSavedProjects(await listProjects());if(activeProjectId===id)setActiveProjectId("");}
     catch{setHistoryError("Impossible de supprimer ce projet.");}
+  };
+
+  const approveLogo=()=>{if(createdImage){setApprovedLogoImage(createdImage);setBrandAssets([]);setHistoryError("");}};
+
+  const createBrandAsset=async(asset:{id:string;title:string;instruction:string})=>{
+    if(!approvedLogoImage||brandAssetBusy)return;
+    setBrandAssetBusy(asset.id);setCreateError("");
+    try{
+      const source=await dataToFile(approvedLogoImage,"logo-valide-my-studio.png");
+      const body=new FormData();
+      body.append("reference",source);
+      body.append("category","Identité visuelle & logo");
+      body.append("brief","IDENTITÉ DE MARQUE VALIDÉE — "+brief+". Concevoir le support suivant : "+asset.title+". "+asset.instruction+". Utiliser le logo fourni comme logo officiel, le reproduire sans le modifier, respecter strictement sa palette et son univers graphique. Présenter un rendu professionnel de studio, réaliste et exploitable.");
+      body.append("analysis",analysis);
+      body.append("adjustments","Le logo joint est déjà validé. Ne pas le redessiner, ne pas changer ses couleurs, ses proportions ni sa typographie. Construire uniquement le support demandé autour de cette identité.");
+      const response=await fetch("/api/create",{method:"POST",body});
+      const data=await response.json();
+      if(!response.ok||!data.image)throw new Error(data.error||"Le support n’a pas été généré.");
+      setBrandAssets(current=>[{id:asset.id,title:asset.title,image:data.image,updatedAt:Date.now()},...current.filter(item=>item.id!==asset.id)]);
+    }catch(e){setCreateError(e instanceof Error?e.message:"Impossible de créer ce support.");}
+    finally{setBrandAssetBusy("");}
   };
 
   const submit=async()=>{
@@ -106,8 +131,9 @@ export default function Home() {
           {createError&&<div className="error-box"><b>Création non disponible</b><span>{createError}</span></div>}
           {createdImage&&<div className="generated-result"><div className="result-head"><div><div className="section-kicker">PROPOSITION GÉNÉRÉE</div><h2>Votre création My Studio</h2></div><a className="download-button" href={createdImage} download="my-studio-creation.png"><Download size={15}/> Télécharger</a></div><div className="generated-frame"><img src={createdImage} alt="Proposition graphique créée par My Studio"/></div><div className="generated-actions"><button className="reset-button" onClick={refine}><WandSparkles size={14}/> Retoucher cette proposition</button><button className="reset-button" onClick={()=>create(reference)}><RotateCcw size={14}/> Générer une autre proposition</button></div></div>}
         </section>
+        {createdImage&&<section className="brand-studio"><div className="brand-studio-head"><div><div className="section-kicker">SUITE DU PROJET · IDENTITÉ VISUELLE</div><h2>Construire toute l’identité de marque.</h2><p>Validez d’abord votre logo. My Studio utilisera ensuite cette version comme référence officielle pour créer les autres éléments, sans réinventer l’identité.</p></div><span className="brand-studio-number">01—06</span></div>{!approvedLogoImage?<div className="logo-approval"><div><b>Le logo vous convient ?</b><small>Cette validation fixe le logo comme base de toutes les prochaines créations.</small></div><button className="approve-logo" onClick={approveLogo}><CheckCircle2 size={16}/> Valider le logo et continuer</button></div>:<><div className="approved-note"><CheckCircle2 size={16}/> Logo validé — direction artistique verrouillée pour les supports suivants.</div><div className="brand-asset-grid">{[{id:"charter",title:"Charte graphique",instruction:"Créer une planche de charte graphique avec logo, palette de couleurs avec nuances, codes couleur lisibles, typographies, règles de composition et exemples d’utilisation."},{id:"stationery",title:"Papeterie & supports",instruction:"Créer un mockup premium de papeterie comprenant carte de visite, papier à en-tête et enveloppe."},{id:"social",title:"Communication digitale",instruction:"Créer un ensemble cohérent de visuels de réseaux sociaux et avatar de marque."},{id:"packaging",title:"Packaging & étiquettes",instruction:"Créer un mockup réaliste d’emballages et d’étiquettes adaptés à l’activité décrite dans le brief."},{id:"signage",title:"Signalétique & applications",instruction:"Créer des applications réalistes de la marque sur enseigne, vitrine, uniforme ou support adapté."},{id:"brandbook",title:"Présentation finale",instruction:"Créer une planche de présentation complète de l’identité visuelle, avec logo, palette, typographies, papeterie et mockups de marque."}].map(asset=>{const done=brandAssets.find(item=>item.id===asset.id);return <div className="brand-asset" key={asset.id}><div className="brand-asset-top"><span>{done?<CheckCircle2 size={16}/>:<Layers3 size={16}/>}</span><b>{asset.title}</b></div>{done?<img src={done.image} alt={asset.title}/>:<p>Créer ce livrable en respectant le logo et la direction artistique validés.</p>}<button disabled={!!brandAssetBusy} onClick={()=>createBrandAsset(asset)}>{brandAssetBusy===asset.id?<><LoaderCircle className="spin" size={14}/> Création…</>:done?"Régénérer ce support":"Créer ce support"}</button>{done&&<a href={done.image} download={"my-studio-"+asset.id+".png"}><Download size={13}/> Télécharger</a>}</div>})}</div></>}</section>}
         <div className="project-actions"><button className="save-project" disabled={!reference||!brief.trim()||saving} onClick={saveProject}>{saving?<LoaderCircle className="spin" size={15}/>:<Save size={15}/>} {saving?"Enregistrement…":activeProjectId?"Mettre à jour le projet":"Enregistrer le projet"}</button><span>Enregistrement privé sur cet appareil</span></div>
-        <button className="reset-button project-reset" onClick={()=>{setActiveProjectId("");setAnalysis("");setCreatedImage("");setError("");setCreateError("");setAdjustments("");setBrief("");setReference(null);}}> <RotateCcw size={14}/> Réinitialiser le projet</button>
+        <button className="reset-button project-reset" onClick={()=>{setActiveProjectId("");setAnalysis("");setCreatedImage("");setError("");setCreateError("");setAdjustments("");setApprovedLogoImage("");setBrandAssets([]);setBrief("");setReference(null);}}> <RotateCcw size={14}/> Réinitialiser le projet</button>
       </div>
       <section className="history-panel"><div className="history-head"><div><div className="section-kicker">VOTRE ESPACE DE TRAVAIL</div><h2><History size={18}/> Projets enregistrés</h2></div><span>{savedProjects.length} projet{savedProjects.length>1?"s":""}</span></div>{historyError&&<p className="history-error">{historyError}</p>}{savedProjects.length? <div className="history-list">{savedProjects.map(project=><div className={"history-item "+(activeProjectId===project.id?"active":"")} key={project.id}><button className="history-open" onClick={()=>openProject(project)}><span className="history-thumb">{project.createdImage?<img src={project.createdImage} alt=""/>:<FileImage size={18}/>}</span><span className="history-copy"><b>{project.name}</b><small>{project.category} · {new Date(project.updatedAt).toLocaleDateString("fr-FR")}</small></span></button><button className="history-delete" aria-label="Supprimer le projet" onClick={()=>deleteProject(project.id)}><Trash2 size={15}/></button></div>)}</div>:<p className="history-empty">Vos projets enregistrés apparaîtront ici. Vous pourrez les rouvrir pour continuer à travailler.</p>}</section>
       <div className="principles"><div><span className="principle-icon"><ScanEye/></span><b>Analyser avec précision</b><p>Décrypter la structure, la hiérarchie, les couleurs, les typographies et les détails.</p></div><div><span className="principle-icon"><Layers3/></span><b>Reproduire fidèlement</b><p>Respecter l'esprit graphique et les choix de composition de la référence.</p></div><div><span className="principle-icon"><WandSparkles/></span><b>Adapter intelligemment</b><p>Intégrer votre contenu sans perdre la cohérence visuelle du modèle.</p></div></div>
