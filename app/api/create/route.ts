@@ -51,8 +51,10 @@ export async function POST(request: Request) {
       (analysis ? "ANALYSE DE LA RÉFÉRENCE À RESPECTER :\n" + analysis + "\n\n" : "") +
       "AJUSTEMENTS EXPLICITES :\n" + (adjustments || "Aucun ajustement supplémentaire.") + "\n\n" +
       "INSTRUCTIONS PRIORITAIRES :\n" +
-      "- Utilise les images et documents joints comme références principales. Reproduis fidèlement leur langage graphique : composition, hiérarchie, placement, proportions, rythme, palette, typographie, superpositions, formes, lumière et textures.\n" +
-      "- Adapte uniquement les contenus nécessaires au nouveau brief. Ne réinvente pas la direction artistique et ne remplace pas la composition par une mise en page générique.\n" +
+      "- Considère TOUS les documents, pages et visuels joints comme les pièces d'un même dossier de référence. Analyse leurs relations et leur cohérence d'ensemble avant de créer : logo, affiches, papeterie, packaging, publications, signalétique et autres supports peuvent exprimer une seule identité. Ne traite pas chaque image comme une inspiration indépendante.\\n" +
+      "- Identifie les invariants communs du projet complet : palette, typographies, grilles, formes, motifs, iconographie, style photographique, hiérarchie, ton et règles de composition. Distingue ces règles des éléments propres à un support particulier.\\n" +
+      "- Pour le livrable demandé, applique d'abord les codes communs du projet, puis adapte seulement les éléments spécifiques au support. Si plusieurs créations jointes se contredisent, privilégie les codes récurrents plutôt que de mélanger arbitrairement les styles.\\n" +
+      "- Adapte uniquement les contenus nécessaires au nouveau brief. Ne réinvente pas la direction artistique et ne remplace pas la composition par une mise en page générique.\\n" +
       "- Construis une vraie composition de design graphique : format adapté, grille, hiérarchie typographique, titres et textes lisibles, blocs d’informations organisés, images intégrées avec intention, marges et alignements maîtrisés, contraste contrôlé et finitions professionnelles.\n" +
       "- Respecte exactement les noms, textes et informations fournis. N'ajoute aucun texte, logo, chiffre ou marque inventés. Si un texte exact ne peut pas être rendu correctement, privilégie une zone propre plutôt qu'un faux texte illisible.\n" +
       "- Ne déforme pas les personnes, visages, produits ou objets. N'ajoute pas d'éléments non demandés.\n" +
