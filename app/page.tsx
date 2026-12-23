@@ -8,7 +8,7 @@ type BrandAsset = { id:string; title:string; image:string; updatedAt:number };
 type PlannedAsset = { id:string; title:string; instruction:string };
 type SavedReference = { id:string; name:string; type:string; size:number; data:Blob; updatedAt:number };
 type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string|Blob; referenceName?:string; createdImage:string; updatedAt:number };
-type CloudProject = {id:string;title:string;category:string;brief:string;summary:string|null;project_assets:Array<{file_name:string;storage_path:string;asset_role:string;tags:string[]}>};
+type CloudProject = {id:string;title:string;category:string;brief:string;summary:string|null;project_assets:Array<{file_name:string;storage_path:string;asset_role:string;tags:string[];analysis:any}>};
 const DB_NAME="my-studio-local"; const STORE_NAME="projects"; const REFERENCE_STORE="references";
 function projectDb():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,2);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE_NAME))req.result.createObjectStore(STORE_NAME,{keyPath:"id"});if(!req.result.objectStoreNames.contains(REFERENCE_STORE))req.result.createObjectStore(REFERENCE_STORE,{keyPath:"id"});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function listProjects():Promise<SavedProject[]>{const db=await projectDb();return new Promise((resolve,reject)=>{const req=db.transaction(STORE_NAME,"readonly").objectStore(STORE_NAME).getAll();req.onsuccess=()=>resolve((req.result as SavedProject[]).sort((a,b)=>b.updatedAt-a.updatedAt));req.onerror=()=>reject(req.error);});}
@@ -123,7 +123,7 @@ export default function Home() {
   const resumeStarted=useRef(false);
   const resumeAttempted=useRef("");
 
-  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"\n\nContexte extrait : "+referenceSummary:""));}if(referenceCategory)setCategory(referenceCategory);if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
+  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"\n\nContexte extrait : "+referenceSummary:""));}if(referenceSummary)setAnalysis(referenceSummary);if(referenceCategory)setCategory(referenceCategory);if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
 
   useEffect(()=>{
     let active=true;
@@ -131,7 +131,7 @@ export default function Home() {
       const {data:{user}}=await supabase.auth.getUser();
       if(!user)return;
       const {data,error:queryError}=await supabase.from("creative_projects")
-        .select("id,title,category,brief,summary,project_assets!project_assets_project_owner_fkey(file_name,storage_path,asset_role,tags)")
+        .select("id,title,category,brief,summary,project_assets!project_assets_project_owner_fkey(file_name,storage_path,asset_role,tags,analysis)")
         .eq("owner_id",user.id).order("updated_at",{ascending:false});
       if(active&&!queryError)setCloudProjects((data||[]) as CloudProject[]);
     };
@@ -140,7 +140,7 @@ export default function Home() {
   },[]);
 
   const suggestedProjects=useMemo(()=>{
-    const stop=new Set(["avec","pour","dans","une","des","les","sur","par","aux","est","sont","projet","faire","créer","creation","identité","visuelle","mon","mes","the","and"]);
+    const stop=new Set(["avec","pour","dans","une","des","les","sur","par","aux","est","sont","projet","faire","créer","creation","mon","mes","the","and"]);
     const terms=brief.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[a-z0-9]{3,}/g)?.filter(word=>!stop.has(word))||[];
     if(terms.length<2)return [];
     const items=[...savedProjects.map(project=>({id:project.id,title:project.name,category:project.category,brief:project.brief,summary:project.analysis,local:project,cloud:null as CloudProject|null})),
@@ -157,9 +157,9 @@ export default function Home() {
   const useSuggestedProject=async(item:(typeof suggestedProjects)[number])=>{
     try{
       if(item.local){
-        setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));
+        setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));setAnalysis(item.local.analysis||"");
       }else if(item.cloud){
-        const source=item.cloud.project_assets.find(asset=>asset.asset_role==="source")||item.cloud.project_assets[0];
+        const source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||item.cloud.project_assets[0];
         if(!source)throw new Error("Aucun fichier de référence n’est associé à ce projet.");
         const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
         if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
@@ -167,6 +167,8 @@ export default function Home() {
         if(!response.ok)throw new Error("Le fichier de référence n’a pas pu être téléchargé.");
         const blob=await response.blob();
         setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
+        const batchContext=item.cloud.project_assets.map(asset=>asset.analysis?.visualDNA||asset.analysis?.summary||"").filter(Boolean).join("\n\n");
+        setAnalysis([item.cloud.summary,batchContext].filter(Boolean).join("\n\n").slice(0,24000));
       }
       setActiveProjectId("");setCreatedImage("");setAnalysis("");setApprovedLogoImage("");setBrandAssets([]);
       setHistoryError("Projet ancien sélectionné comme référence. Ton nouveau brief a été conservé.");
