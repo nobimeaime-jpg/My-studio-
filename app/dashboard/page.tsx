@@ -7,7 +7,7 @@ import { Upload } from "tus-js-client";
 
 type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; tags:string[]; analysis:any };
 type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; project_assets:Asset[] };
-type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string };
+type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string; imageCount?:number; analyzedBatches?:number };
 const CATEGORIES=["Toutes les catégories","Identité visuelle","Affiche & flyer","Communication digitale","Packaging & étiquettes","Édition & document","Signalétique & enseigne","Photographie & retouche","Illustration","Publicité & campagne","Présentation & portfolio","Typographie & logo","Autre référence","Collection multi-supports","À classer"];
 const MAX_FILE = 30 * 1024 * 1024;
 const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
@@ -28,6 +28,7 @@ export default function Dashboard(){
   const [uploadProgress,setUploadProgress]=useState("");
   const [uploadPercent,setUploadPercent]=useState(0);
   const [uploadPhase,setUploadPhase]=useState<"idle"|"upload"|"classify"|"done">("idle");
+  const [retryingAsset,setRetryingAsset]=useState<string|null>(null);
   const [projectTitle,setProjectTitle]=useState("");
   const [categoryFilter,setCategoryFilter]=useState("Toutes les catégories");
   const [search,setSearch]=useState("");
@@ -174,6 +175,34 @@ export default function Dashboard(){
     }
   };
 
+  const retryAnalysis=async(project:Project,asset:Asset)=>{
+    if(!user||retryingAsset)return;
+    setRetryingAsset(asset.id);setError("");
+    try{
+      const {data:signed,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(asset.storage_path,600);
+      if(signedError||!signed?.signedUrl)throw signedError||new Error("Lien temporaire de lecture indisponible.");
+      const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:asset.file_name,fileType:asset.mime_type||"application/octet-stream"})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Analyse automatique indisponible.");
+      const classification=result as Classification;
+      const {error:updateError}=await supabase.from("project_assets").update({tags:["reference","archive",...classification.tags],analysis:{status:"completed",category:classification.category,summary:classification.summary,visualDNA:classification.visualDNA,model:classification.model,imageCount:classification.imageCount??0,analyzedBatches:classification.analyzedBatches??1,analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
+      if(updateError)throw updateError;
+      const categories=[...new Set(project.project_assets.filter(item=>item.id!==asset.id&&item.analysis?.status==="completed").map(item=>item.analysis?.category).filter(Boolean).concat(classification.category))];
+      const summaries=project.project_assets.filter(item=>item.id!==asset.id&&item.analysis?.status==="completed").map(item=>item.analysis?.summary).filter(Boolean);
+      summaries.push(classification.summary);
+      const {error:projectError}=await supabase.from("creative_projects").update({category:categories.length===1?categories[0]:"Collection multi-supports",summary:summaries.join("\n\n").slice(0,12000)}).eq("id",project.id).eq("owner_id",user.id);
+      if(projectError)throw projectError;
+      await loadProjects();
+      setUploadProgress("Analyse terminée : "+asset.file_name+" · "+(classification.imageCount??0)+" visuel(s) extrait(s), "+(classification.analyzedBatches??1)+" lot(s) analysé(s).");
+      setUploadPhase("done");
+    }catch(e){
+      const message=e instanceof Error?e.message:"Échec de l’analyse.";
+      await supabase.from("project_assets").update({tags:["reference","archive","a-classer"],analysis:{status:"failed",error:message}}).eq("id",asset.id).eq("owner_id",user.id);
+      setError("L’analyse de "+asset.file_name+" n’a pas abouti : "+message+" Le fichier original reste conservé.");
+      await loadProjects();
+    }finally{setRetryingAsset(null);}
+  };
+
   const reuse=async(asset:Asset)=>{
     setError("");
     const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(asset.storage_path,300);
@@ -219,7 +248,7 @@ export default function Dashboard(){
       </section>
       {error&&<div className="dash-error">{error}</div>}
       <section className="dash-library studio-library" id="library"><div className="dash-library-head"><div><div className="dash-kicker">VOTRE ARCHIVE CRÉATIVE</div><h2>Bibliothèque de projets</h2><p>Explorez, filtrez et réutilisez les références enregistrées.</p></div><div className="dash-library-tools"><select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}>{CATEGORIES.map(category=><option key={category} value={category}>{category}</option>)}</select><div className="dash-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher…"/></div></div></div>
-        {loading?<div className="dashboard-loading"><LoaderCircle className="spin"/> Chargement de la bibliothèque…</div>:visible.length===0?<div className="dash-empty"><FolderOpen size={28}/><b>{search?"Aucun résultat":"Votre bibliothèque est prête."}</b><span>{search?"Essayez un autre terme.":"Vos premiers projets apparaîtront ici après importation."}</span></div>:<div className="dash-project-grid">{visible.map(project=><article className="dash-project" key={project.id}><div className="dash-project-top"><span><Archive size={16}/></span><button title="Supprimer le projet" onClick={()=>void deleteProject(project)}><Trash2 size={15}/></button></div><h3>{project.title}</h3><div className="dash-category"><Tags size={12}/>{project.category||"À classer"}</div>{project.summary&&<p className="dash-project-summary">{project.summary}</p>}<div className="dash-project-meta">{project.project_assets.length} fichier(s) · {new Date(project.created_at).toLocaleDateString("fr-FR")}</div><div className="dash-assets">{project.project_assets.map(asset=><div className="dash-asset" key={asset.id}><span className="dash-asset-icon">{asset.mime_type?.startsWith("image/")?<ImageIcon size={15}/>:<FileImage size={15}/>}</span><span><b>{asset.file_name}</b><small>{sizeLabel(asset.file_size)} · {asset.analysis?.status==="completed"?"Analysé par Gemini":asset.analysis?.status==="failed"?"Archivé · analyse à relancer":"Analyse en attente"}</small>{asset.tags?.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).length>0&&<em>{asset.tags.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).join(" · ")}</em>}{asset.analysis?.visualDNA&&<small className="dash-visual-dna">{asset.analysis.visualDNA}</small>}</span><button onClick={()=>void reuse(asset)} title="Utiliser comme référence dans l’atelier"><ArrowUpRight size={15}/></button></div>)}</div><div className="dash-project-bottom"><span>ARCHIVÉ DANS LE CLOUD</span><span>{project.status}</span></div></article>)}</div>}
+        {loading?<div className="dashboard-loading"><LoaderCircle className="spin"/> Chargement de la bibliothèque…</div>:visible.length===0?<div className="dash-empty"><FolderOpen size={28}/><b>{search?"Aucun résultat":"Votre bibliothèque est prête."}</b><span>{search?"Essayez un autre terme.":"Vos premiers projets apparaîtront ici après importation."}</span></div>:<div className="dash-project-grid">{visible.map(project=><article className="dash-project" key={project.id}><div className="dash-project-top"><span><Archive size={16}/></span><button title="Supprimer le projet" onClick={()=>void deleteProject(project)}><Trash2 size={15}/></button></div><h3>{project.title}</h3><div className="dash-category"><Tags size={12}/>{project.category||"À classer"}</div>{project.summary&&<p className="dash-project-summary">{project.summary}</p>}<div className="dash-project-meta">{project.project_assets.length} fichier(s) · {new Date(project.created_at).toLocaleDateString("fr-FR")}</div><div className="dash-assets">{project.project_assets.map(asset=><div className="dash-asset" key={asset.id}><span className="dash-asset-icon">{asset.mime_type?.startsWith("image/")?<ImageIcon size={15}/>:<FileImage size={15}/>}</span><span><b>{asset.file_name}</b><small>{sizeLabel(asset.file_size)} · {asset.analysis?.status==="completed"?"Analysé par Gemini":asset.analysis?.status==="failed"?"Archivé · analyse à relancer":"Analyse en attente"}</small>{asset.tags?.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).length>0&&<em>{asset.tags.filter(tag=>!["reference","archive","analyse-en-cours"].includes(tag)).slice(0,5).join(" · ")}</em>}{asset.analysis?.visualDNA&&<small className="dash-visual-dna">{asset.analysis.visualDNA}</small>}</span><button onClick={()=>void retryAnalysis(project,asset)} disabled={retryingAsset!==null} title="Relancer l’analyse du fichier">{retryingAsset===asset.id?<LoaderCircle className="spin" size={15}/>:<Sparkles size={15}/>}</button><button onClick={()=>void reuse(asset)} title="Utiliser comme référence dans l’atelier"><ArrowUpRight size={15}/></button></div>)}</div><div className="dash-project-bottom"><span>ARCHIVÉ DANS LE CLOUD</span><span>{project.status}</span></div></article>)}</div>}
       </section>
       <footer className="dashboard-footer"><span>MY STUDIO © 2026</span><span>VOTRE MÉMOIRE GRAPHIQUE · VOTRE DIRECTION ARTISTIQUE</span></footer>
     </div>
