@@ -179,27 +179,53 @@ export default function Dashboard(){
   const retryAnalysis=async(project:Project,asset:Asset)=>{
     if(!user||retryingAsset)return;
     setRetryingAsset(asset.id);setError("");
+    const previous=asset.analysis||{};
+    const completedBatches:number[]=Array.isArray(previous.completedBatches)?previous.completedBatches:[];
+    const partialResults:string[]=Array.isArray(previous.partialResults)?previous.partialResults:[];
     try{
       const {data:signed,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(asset.storage_path,600);
       if(signedError||!signed?.signedUrl)throw signedError||new Error("Lien temporaire de lecture indisponible.");
-      const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:asset.file_name,fileType:asset.mime_type||"application/octet-stream"})});
-      const result=await response.json();
-      if(!response.ok)throw new Error(result.error||"Analyse automatique indisponible.");
-      const classification=result as Classification;
-      const {error:updateError}=await supabase.from("project_assets").update({tags:["reference","archive",...classification.tags],analysis:{status:"completed",category:classification.category,summary:classification.summary,visualDNA:classification.visualDNA,model:classification.model,imageCount:classification.imageCount??0,analyzedBatches:classification.analyzedBatches??1,analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
+      let totalBatches=Number(previous.totalBatches)||0;
+      let imageCount=Number(previous.imageCount)||0;
+      const results=[...partialResults];
+      for(let batchIndex=0;batchIndex<(totalBatches||1);batchIndex++){
+        if(completedBatches.includes(batchIndex))continue;
+        setUploadPhase("classify");
+        setUploadProgress("Analyse du lot "+(batchIndex+1)+(totalBatches?"/"+totalBatches:"")+" · "+asset.file_name+" · reprise sans refaire les lots terminés");
+        const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:asset.file_name,fileType:asset.mime_type||"application/octet-stream",batchIndex})});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Analyse automatique indisponible.");
+        totalBatches=Number(result.totalBatches)||1;
+        imageCount=Number(result.imageCount)||0;
+        results[batchIndex]=String(result.batchResult||"");
+        completedBatches.push(batchIndex);
+        const {error:progressError}=await supabase.from("project_assets").update({analysis:{status:"processing",totalBatches,imageCount,completedBatches,partialResults:results,model:result.model,progress:"Lot "+completedBatches.length+"/"+totalBatches}}).eq("id",asset.id).eq("owner_id",user.id);
+        if(progressError)throw progressError;
+        await loadProjects();
+      }
+      const parsed=results.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}}).filter(Boolean);
+      const primary=parsed.find(item=>item&&typeof item==="object")||{};
+      const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim());
+      const category=categories[0]||"Autre référence";
+      const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
+      const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
+      const visualDNA=parsed.map((item,index)=>"Lot "+(index+1)+" : "+String(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
+      const classification={category,tags,summary,visualDNA,model:previous.model||"gemini-3.5-flash-lite",imageCount,analyzedBatches:totalBatches};
+      const {error:updateError}=await supabase.from("project_assets").update({tags:["reference","archive",...tags],analysis:{status:"completed",...classification,completedBatches,partialResults:results,analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
       if(updateError)throw updateError;
-      const categories=[...new Set(project.project_assets.filter(item=>item.id!==asset.id&&item.analysis?.status==="completed").map(item=>item.analysis?.category).filter(Boolean).concat(classification.category))];
-      const summaries=project.project_assets.filter(item=>item.id!==asset.id&&item.analysis?.status==="completed").map(item=>item.analysis?.summary).filter(Boolean);
-      summaries.push(classification.summary);
-      const {error:projectError}=await supabase.from("creative_projects").update({category:categories.length===1?categories[0]:"Collection multi-supports",summary:summaries.join("\n\n").slice(0,12000)}).eq("id",project.id).eq("owner_id",user.id);
+      const otherAssets=project.project_assets.filter(item=>item.id!==asset.id&&item.analysis?.status==="completed");
+      const projectCategories=[...new Set(otherAssets.map(item=>item.analysis?.category).filter(Boolean).concat(category))];
+      const summaries=otherAssets.map(item=>item.analysis?.summary).filter(Boolean);
+      summaries.push(summary);
+      const {error:projectError}=await supabase.from("creative_projects").update({category:projectCategories.length===1?projectCategories[0]:"Collection multi-supports",summary:summaries.join("\n\n").slice(0,12000)}).eq("id",project.id).eq("owner_id",user.id);
       if(projectError)throw projectError;
       await loadProjects();
-      setUploadProgress("Analyse terminée : "+asset.file_name+" · "+(classification.imageCount??0)+" visuel(s) extrait(s), "+(classification.analyzedBatches??1)+" lot(s) analysé(s).");
+      setUploadProgress("Analyse terminée : "+asset.file_name+" · "+imageCount+" visuel(s) extrait(s), "+totalBatches+" lot(s) analysé(s).");
       setUploadPhase("done");
     }catch(e){
       const message=e instanceof Error?e.message:"Échec de l’analyse.";
-      await supabase.from("project_assets").update({tags:["reference","archive","a-classer"],analysis:{status:"failed",error:message}}).eq("id",asset.id).eq("owner_id",user.id);
-      setError("L’analyse de "+asset.file_name+" n’a pas abouti : "+message+" Le fichier original reste conservé.");
+      await supabase.from("project_assets").update({tags:["reference","archive","a-classer"],analysis:{status:"failed",error:message,totalBatches, imageCount,completedBatches,partialResults:results}}).eq("id",asset.id).eq("owner_id",user.id);
+      setError("L’analyse de "+asset.file_name+" n’a pas abouti : "+message+" Les lots déjà analysés sont conservés ; la prochaine reprise continuera au lot restant.");
       await loadProjects();
     }finally{setRetryingAsset(null);}
   };
