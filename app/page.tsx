@@ -118,7 +118,8 @@ export default function Home() {
   const [brandAssets,setBrandAssets]=useState<BrandAsset[]>([]);
   const [brandAssetBusy,setBrandAssetBusy]=useState("");
   const [brandBatchProgress,setBrandBatchProgress]=useState("");
-  const resumeStarted=useRef(false);\n  const resumeAttempted=useRef("");
+  const resumeStarted=useRef(false);
+  const resumeAttempted=useRef("");
 
   useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
 
