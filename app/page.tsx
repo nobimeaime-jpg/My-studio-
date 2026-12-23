@@ -155,9 +155,10 @@ export default function Home() {
   },[brief,savedProjects,cloudProjects]);
 
   const useSuggestedProject=async(item:(typeof suggestedProjects)[number])=>{
+    let selectedAnalysis="";
     try{
       if(item.local){
-        setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));setAnalysis(item.local.analysis||"");
+        setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));selectedAnalysis=item.local.analysis||"";
       }else if(item.cloud){
         const source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||item.cloud.project_assets[0];
         if(!source)throw new Error("Aucun fichier de référence n’est associé à ce projet.");
@@ -168,9 +169,9 @@ export default function Home() {
         const blob=await response.blob();
         setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
         const batchContext=item.cloud.project_assets.map(asset=>asset.analysis?.visualDNA||asset.analysis?.summary||"").filter(Boolean).join("\n\n");
-        setAnalysis([item.cloud.summary,batchContext].filter(Boolean).join("\n\n").slice(0,24000));
+        selectedAnalysis=[item.cloud.summary,batchContext].filter(Boolean).join("\n\n").slice(0,24000);
       }
-      setActiveProjectId("");setCreatedImage("");setAnalysis("");setApprovedLogoImage("");setBrandAssets([]);
+      setActiveProjectId("");setCreatedImage("");setAnalysis(selectedAnalysis);setApprovedLogoImage("");setBrandAssets([]);
       setHistoryError("Projet ancien sélectionné comme référence. Ton nouveau brief a été conservé.");
     }catch(error){setHistoryError(error instanceof Error?error.message:"Impossible de réutiliser cette référence.");}
   };
