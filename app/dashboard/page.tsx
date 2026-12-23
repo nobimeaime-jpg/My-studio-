@@ -6,8 +6,8 @@ import { ArrowLeft, ArrowUpRight, Aperture, Archive, CloudUpload, FileImage, Fol
 
 type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; };
 type Project = { id:string; title:string; status:string; created_at:string; project_assets:Asset[] };
-const MAX_FILE = 50 * 1024 * 1024;
-const accepted = ".png,.jpg,.jpeg,.webp,.gif,.svg,.pdf,.docx,.txt,.md,.psd,.ai,.eps";
+const MAX_FILE = 30 * 1024 * 1024;
+const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
 
 function sizeLabel(size:number|null){ if(!size)return "Taille inconnue"; return size>=1024*1024?(size/1024/1024).toFixed(1)+" Mo":Math.max(1,Math.round(size/1024))+" Ko"; }
 
@@ -115,9 +115,9 @@ export default function Dashboard(){
   return <main className="dashboard-shell"><nav className="dashboard-nav"><a href="/" className="dashboard-brand"><span><Aperture size={20}/></span>my studio</a><div className="dashboard-nav-actions"><span>{user.email}</span><button onClick={()=>supabase.auth.signOut()}><LogOut size={15}/> Déconnexion</button></div></nav>
     <header className="dashboard-hero"><div><div className="dash-kicker">VOTRE ESPACE DE TRAVAIL</div><h1>Bibliothèque de références.</h1><p>Centralisez vos anciens projets pour constituer une base graphique réutilisable par My Studio. Ajoutez vos fichiers sans rédiger de brief.</p></div><a href="/" className="dash-outline"><ArrowLeft size={15}/> Retour à l’atelier</a></header>
     <section className="dash-stats"><div><span>PROJETS ARCHIVÉS</span><b>{totals.projects}</b></div><div><span>FICHIERS DE RÉFÉRENCE</span><b>{totals.assets}</b></div><div><span>ESPACE</span><b>Cloud privé</b></div></section>
-    <section className="dash-upload"><div className="dash-upload-head"><div><div className="dash-kicker">AJOUTER À LA BASE DE RÉFÉRENCE</div><h2>Importer vos anciens projets.</h2><p>Affiches, identités, logos, documents Word, PDF, PNG, JPG, PSD ou AI. Vous pouvez ajouter plusieurs fichiers dans un même projet.</p></div><span className="dash-upload-icon"><CloudUpload size={22}/></span></div>
+    <section className="dash-upload"><div className="dash-upload-head"><div><div className="dash-kicker">AJOUTER À LA BASE DE RÉFÉRENCE</div><h2>Importer vos anciens projets.</h2><p>Affiches, identités, logos, documents Word DOCX, PDF, PNG, JPG et WEBP. Vous pouvez ajouter plusieurs fichiers dans un même projet.</p></div><span className="dash-upload-icon"><CloudUpload size={22}/></span></div>
       <div className="dash-upload-fields"><label><span>NOM DU PROJET <small>Facultatif</small></span><input value={projectTitle} onChange={e=>setProjectTitle(e.target.value)} placeholder="Ex. : Identité visuelle — Mois vert"/></label><button className="dash-primary" disabled={uploading} onClick={()=>fileInput.current?.click()}>{uploading?<LoaderCircle className="spin" size={16}/>:<Plus size={16}/>} {uploading?"Import en cours…":"Choisir les fichiers"}</button><input ref={fileInput} hidden type="file" multiple accept={accepted} onChange={e=>void uploadReferences(e.target.files)}/></div>
-      <div className="dash-upload-foot"><span>Jusqu’à 50 Mo par fichier · Stockage privé</span><span>Pas de brief obligatoire</span></div>{uploadProgress&&<div className="dash-progress">{uploadProgress}</div>}
+      <div className="dash-upload-foot"><span>Jusqu’à 30 Mo par fichier · Stockage privé</span><span>Pas de brief obligatoire</span></div>{uploadProgress&&<div className="dash-progress">{uploadProgress}</div>}
     </section>
     {error&&<div className="dash-error">{error}</div>}
     <section className="dash-library"><div className="dash-library-head"><div><div className="dash-kicker">BASE DE DONNÉES GRAPHIQUE</div><h2>Mes anciens projets</h2></div><div className="dash-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher un projet…"/></div></div>
