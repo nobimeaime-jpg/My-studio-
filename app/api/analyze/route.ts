@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const referenceText = String(form.get("referenceText") ?? "").trim();
     const referenceImagesRaw = String(form.get("referenceImages") ?? "[]");
     let referenceImages: string[] = [];
-    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v)).slice(0, 4); } catch {}
+    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((v): v is string => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(v)); } catch {}
     const brief = String(form.get("brief") ?? "").trim();
     const category = String(form.get("category") ?? "Référence de la bibliothèque").trim();
 
