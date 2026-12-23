@@ -39,7 +39,7 @@ async function appendReference(body:FormData,file:File){
   );
   const html=converted.value;
   const text=html
-    .replace(/<\\/(p|div|h[1-6]|li|tr)>/gi,"\\n")
+    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"\n")
     .replace(/<[^>]+>/g," ")
     .replace(/&nbsp;/g," ")
     .replace(/&amp;/g,"&")
@@ -47,10 +47,10 @@ async function appendReference(body:FormData,file:File){
     .replace(/&gt;/g,">")
     .replace(/&quot;/g,'"')
     .replace(/&#39;/g,"'")
-    .replace(/[ \\t]+/g," ")
-    .replace(/\\n{3,}/g,"\\n\\n")
+    .replace(/[ \t]+/g," ")
+    .replace(/\n{3,}/g,"\n\n")
     .trim();
-  const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
+  const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)];
   const images=await Promise.all(matches.slice(0,4).map(match=>compactImage(match[1])));
   body.append("referenceText",text.slice(0,250000));
   body.append("referenceImages",JSON.stringify(images));
