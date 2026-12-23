@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       imageParts.push({mime_type:file.type|| (name.endsWith(".png")?"image/png":name.endsWith(".webp")?"image/webp":"image/jpeg"),data:Buffer.from(await file.arrayBuffer()).toString("base64")});
     } else if (name.endsWith(".docx")) {
       const mammoth = await import("mammoth");
-      const converted = await mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()}, {
+      const converted = await mammoth.convertToHtml({buffer:Buffer.from(await file.arrayBuffer())}, {
         convertImage:mammoth.images.imgElement(async image=>{
           const data=await image.read("base64");
           imageParts.push({mime_type:image.contentType,data});
