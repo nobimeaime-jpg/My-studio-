@@ -121,7 +121,7 @@ export default function Home() {
   const resumeStarted=useRef(false);
   const resumeAttempted=useRef("");
 
-  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
+  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"\\n\\nContexte extrait : "+referenceSummary:""));}if(referenceCategory)setCategory(referenceCategory);if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
 
   useEffect(()=>{
     let active=true;
@@ -171,7 +171,7 @@ export default function Home() {
     }catch(error){setHistoryError(error instanceof Error?error.message:"Impossible de réutiliser cette référence.");}
   };
 
-  const rememberReference=async(file:File)=>{const item:SavedReference={id:crypto.randomUUID(),name:file.name,type:file.type,size:file.size,data:file.slice(0,file.size,file.type),updatedAt:Date.now()};await putReference(item);setSavedReferences(await listReferences());};
+  const rememberReference=async(file:File)=>{const existing=savedReferences.find(item=>item.name===file.name&&item.size===file.size);const item:SavedReference={id:existing?.id||crypto.randomUUID(),name:file.name,type:file.type,size:file.size,data:file.slice(0,file.size,file.type),updatedAt:Date.now()};await putReference(item);setSavedReferences(await listReferences());};
   const useSavedReference=(item:SavedReference)=>{setActiveProjectId("");setReference(new File([item.data],item.name,{type:item.type||"application/octet-stream"}));setCreatedImage("");setAnalysis("");setApprovedLogoImage("");setBrandAssets([]);setError("");setHistoryError("");};
 
   const saveProject=async()=>{
