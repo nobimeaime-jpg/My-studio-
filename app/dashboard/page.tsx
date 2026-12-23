@@ -110,10 +110,15 @@ export default function Dashboard(){
     const candidates=Array.isArray(result.projects)?result.projects:[];
     const names:string[]=[];
     const {data:parent}=await supabase.from("creative_projects").select("title").eq("id",projectId).eq("owner_id",user.id).single();
+    const parentTitle=String(parent?.title||"");
+    if(/^(modèle alimenté ia|modele alimente ia|document|collection)$/i.test(parentTitle.trim())){
+      const sourceTitle=asset.file_name.replace(/\\.[^.]+$/,"").slice(0,72);
+      await supabase.from("creative_projects").update({title:"Collection multi-projets — "+sourceTitle}).eq("id",projectId).eq("owner_id",user.id);
+    }
     for(const candidate of candidates){
       const title=String(candidate.title||"").trim();
       const key=title.toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
-      if(!title||title.toLocaleLowerCase("fr")===String(parent?.title||"").toLocaleLowerCase("fr")||names.some(name=>name.toLocaleLowerCase("fr")===title.toLocaleLowerCase("fr")))continue;
+      if(!title||title.toLocaleLowerCase("fr")===parentTitle.toLocaleLowerCase("fr")||names.some(name=>name.toLocaleLowerCase("fr")===title.toLocaleLowerCase("fr")))continue;
       if(/^(modele alimente ia|modele alimente|document|collection|projet|reference)$/i.test(key))continue;
       names.push(title);
       const {data:existing,error:findError}=await supabase.from("creative_projects").select("id,summary,category,selected_reference_asset_id").eq("owner_id",user.id).ilike("title",title).limit(1).maybeSingle();
