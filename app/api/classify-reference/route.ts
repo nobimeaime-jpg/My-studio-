@@ -1,0 +1,75 @@
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const MODEL = "gemini-2.5-flash";
+const CATEGORIES = ["Identité visuelle", "Affiche & flyer", "Communication digitale", "Packaging & étiquettes", "Édition & document", "Signalétique & enseigne", "Photographie & retouche", "Illustration", "Publicité & campagne", "Présentation & portfolio", "Typographie & logo", "Autre référence"];
+
+export async function POST(request: Request) {
+  try {
+    const form = await request.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) return Response.json({ error: "Fichier manquant." }, { status: 400 });
+    if (file.size > 30 * 1024 * 1024) return Response.json({ error: "Fichier supérieur à 30 Mo." }, { status: 413 });
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
+    if (!apiKey) return Response.json({ error: "Clé Gemini non configurée." }, { status: 503 });
+
+    const parts: Array<Record<string, unknown>> = [{
+      text: "Tu es archiviste et directeur artistique senior. Classe ce document ou projet graphique pour une bibliothèque de références. Réponds UNIQUEMENT en JSON valide avec les champs : category (choisir exactement une catégorie dans cette liste : " + CATEGORIES.join(" | ") + "), projectTitle (titre court et précis, sans extension), summary (résumé factuel en 2 phrases), tags (5 à 10 mots-clés), visualDNA (description concise de la composition, typographie, palette, style et éléments distinctifs réellement observables). Ne devine pas ce qui n'est pas visible. Si c'est un document multi-pages, identifie le thème dominant. Le nom du fichier est : " + file.name
+    }];
+
+    const name = file.name.toLowerCase();
+    if (file.type === "application/pdf") {
+      parts.push({ inline_data: { mime_type: "application/pdf", data: Buffer.from(await file.arrayBuffer()).toString("base64") } });
+    } else if (["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      parts.push({ inline_data: { mime_type: file.type, data: Buffer.from(await file.arrayBuffer()).toString("base64") } });
+    } else if (name.endsWith(".docx")) {
+      const mammoth = await import("mammoth");
+      const converted = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, {
+        convertImage: mammoth.images.imgElement(async image => ({ src: "data:" + image.contentType + ";base64," + await image.read("base64") }))
+      });
+      const html = converted.value;
+      const text = html.replace(/<\\/(p|div|h[1-6]|li|tr)>/gi, "\\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \\t]+/g, " ").replace(/\\n{3,}/g, "\\n\\n").trim();
+      parts.push({ text: "CONTENU EXTRAIT DU DOCUMENT WORD :\\n" + text.slice(0, 180000) });
+      const images = [...html.matchAll(/<img[^>]+src=["'](data:image\\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)].slice(0, 4);
+      for (const match of images) {
+        const value = match[1];
+        const found = value.match(/^data:(image\\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+        if (found) parts.push({ inline_data: { mime_type: found[1], data: found[2] } });
+      }
+    } else if (file.type.startsWith("text/") || name.endsWith(".md")) {
+      parts.push({ text: "CONTENU DU DOCUMENT :\\n" + Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0, 180000) });
+    } else {
+      return Response.json({ error: "Format non pris en charge pour le classement automatique." }, { status: 415 });
+    }
+
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 1800 } }),
+      signal: AbortSignal.timeout(55000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = payload?.error?.message || "Erreur Gemini";
+      if (response.status === 429) return Response.json({ error: "Quota Gemini atteint pendant le classement. Le fichier peut rester archivé et être classé plus tard." }, { status: 429 });
+      return Response.json({ error: "Gemini n'a pas pu classer ce fichier : " + message }, { status: 502 });
+    }
+    const raw = (payload?.candidates?.[0]?.content?.parts || []).map((part: {text?:string}) => part.text || "").join("").trim();
+    const cleaned = raw.replace(/^\`\`\`(?:json)?/i, "").replace(/\`\`\`$/, "").trim();
+    const parsed = JSON.parse(cleaned);
+    const category = CATEGORIES.includes(parsed.category) ? parsed.category : "Autre référence";
+    return Response.json({
+      category,
+      projectTitle: String(parsed.projectTitle || file.name.replace(/\\.[^.]+$/, "")).slice(0, 120),
+      summary: String(parsed.summary || "").slice(0, 1200),
+      tags: Array.isArray(parsed.tags) ? parsed.tags.filter((tag: unknown) => typeof tag === "string").slice(0, 12) : [],
+      visualDNA: String(parsed.visualDNA || "").slice(0, 3000),
+      model: MODEL
+    });
+  } catch (error) {
+    console.error("My Studio reference classification:", error);
+    const message = error instanceof Error ? error.message : "Erreur inconnue";
+    if (/timeout|aborted/i.test(message)) return Response.json({ error: "Le classement a pris trop de temps. Le fichier reste archivé ; vous pourrez relancer son analyse." }, { status: 504 });
+    return Response.json({ error: "Impossible de classer automatiquement ce fichier. Il reste archivé. " + message }, { status: 502 });
+  }
+}
