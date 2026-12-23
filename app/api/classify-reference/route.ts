@@ -28,16 +28,16 @@ export async function POST(request: Request) {
         convertImage: mammoth.images.imgElement(async image => ({ src: "data:" + image.contentType + ";base64," + await image.read("base64") }))
       });
       const html = converted.value;
-      const text = html.replace(/<\\/(p|div|h[1-6]|li|tr)>/gi, "\\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \\t]+/g, " ").replace(/\\n{3,}/g, "\\n\\n").trim();
-      parts.push({ text: "CONTENU EXTRAIT DU DOCUMENT WORD :\\n" + text.slice(0, 180000) });
-      const images = [...html.matchAll(/<img[^>]+src=["'](data:image\\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)].slice(0, 4);
+      const text = html.replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+      parts.push({ text: "CONTENU EXTRAIT DU DOCUMENT WORD :\n" + text.slice(0, 180000) });
+      const images = [...html.matchAll(/<img[^>]+src=["'](data:image\/(?:png|jpeg|jpg|webp);base64,[^"']+)["'][^>]*>/gi)].slice(0, 4);
       for (const match of images) {
         const value = match[1];
-        const found = value.match(/^data:(image\\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+        const found = value.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
         if (found) parts.push({ inline_data: { mime_type: found[1], data: found[2] } });
       }
     } else if (file.type.startsWith("text/") || name.endsWith(".md")) {
-      parts.push({ text: "CONTENU DU DOCUMENT :\\n" + Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0, 180000) });
+      parts.push({ text: "CONTENU DU DOCUMENT :\n" + Buffer.from(await file.arrayBuffer()).toString("utf8").slice(0, 180000) });
     } else {
       return Response.json({ error: "Format non pris en charge pour le classement automatique." }, { status: 415 });
     }
@@ -55,12 +55,13 @@ export async function POST(request: Request) {
       return Response.json({ error: "Gemini n'a pas pu classer ce fichier : " + message }, { status: 502 });
     }
     const raw = (payload?.candidates?.[0]?.content?.parts || []).map((part: {text?:string}) => part.text || "").join("").trim();
-    const cleaned = raw.replace(/^\`\`\`(?:json)?/i, "").replace(/\`\`\`$/, "").trim();
+    const fence = String.fromCharCode(96).repeat(3);
+    const cleaned = raw.replace(new RegExp("^" + fence + "(?:json)?", "i"), "").replace(new RegExp(fence + "$"), "").trim();
     const parsed = JSON.parse(cleaned);
     const category = CATEGORIES.includes(parsed.category) ? parsed.category : "Autre référence";
     return Response.json({
       category,
-      projectTitle: String(parsed.projectTitle || file.name.replace(/\\.[^.]+$/, "")).slice(0, 120),
+      projectTitle: String(parsed.projectTitle || file.name.split(".").slice(0, -1).join(".")).slice(0, 120),
       summary: String(parsed.summary || "").slice(0, 1200),
       tags: Array.isArray(parsed.tags) ? parsed.tags.filter((tag: unknown) => typeof tag === "string").slice(0, 12) : [],
       visualDNA: String(parsed.visualDNA || "").slice(0, 3000),
