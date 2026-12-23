@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, ScanEye, FileImage, X, CheckCircle2, LoaderCircle, Copy, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, ScanEye, FileImage, X, CheckCircle2, LoaderCircle, Copy, RotateCcw, Download, Image as ImageIcon } from "lucide-react";
 
 export default function Home() {
   const [reference,setReference]=useState<File|null>(null);
@@ -10,6 +10,11 @@ export default function Home() {
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(false);
   const [copied,setCopied]=useState(false);
+  const [adjustments,setAdjustments]=useState("");
+  const [createdImage,setCreatedImage]=useState("");
+  const [createError,setCreateError]=useState("");
+  const [creating,setCreating]=useState(false);
+
   const submit=async()=>{
     if(!reference||!brief.trim()) return;
     setLoading(true);setError("");setAnalysis("");
@@ -22,16 +27,39 @@ export default function Home() {
     }catch(e){setError(e instanceof Error?e.message:"Impossible de lancer l'analyse.");}
     finally{setLoading(false);}
   };
+
+  const create=async()=>{
+    if(!reference||!brief.trim()) return;
+    setCreating(true);setCreateError("");setCreatedImage("");
+    try{
+      const body=new FormData();body.append("reference",reference);body.append("brief",brief);body.append("category",category);body.append("analysis",analysis);body.append("adjustments",adjustments);
+      const response=await fetch("/api/create",{method:"POST",body});
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error||"La création a échoué.");
+      if(!data.image) throw new Error("Aucun visuel n'a été retourné.");
+      setCreatedImage(data.image);
+    }catch(e){setCreateError(e instanceof Error?e.message:"Impossible de créer le visuel.");}
+    finally{setCreating(false);}
+  };
+
   return <main className="shell">
     <nav className="nav"><a className="brand" href="#"><span className="brandmark"><Aperture size={21}/></span><span>my<span className="brand-light">studio</span><small>CREATIVE WORKSPACE</small></span></a><div className="nav-right"><span className="status"><i/> Espace de création</span><div className="avatar">A</div></div></nav>
-    <section className="hero"><div className="eyebrow"><span/> VOTRE ASSISTANT DE DIRECTION ARTISTIQUE</div><h1>Une idée. Une référence.<br/><em>Une création maîtrisée.</em></h1><p className="intro">Déposez un visuel qui vous inspire, décrivez votre projet. My Studio analyse sa direction artistique et prépare un plan de reproduction fidèle, adapté à votre nouveau brief.</p>
-      <div className="workspace"><div className="workspace-head"><div><div className="section-kicker">NOUVEAU PROJET</div><h2>Donnez vie à votre direction créative.</h2></div><span className="step">01 <b>/</b> 02</span></div>
-        <div className="form-grid"><div className="field-block"><label>01 — VISUEL DE RÉFÉRENCE <span>Recommandé</span></label><label className="upload" htmlFor="ref-upload">{reference?<><div className="file-icon"><FileImage/></div><div className="upload-copy"><strong>{reference.name}</strong><small>{(reference.size/1024/1024).toFixed(2)} Mo · Référence ajoutée</small></div><button type="button" className="remove" onClick={e=>{e.preventDefault();setReference(null)}}><X size={17}/></button></>:<><div className="upload-icon"><ImagePlus size={24}/></div><strong>Importer une référence</strong><small>PNG, JPG, WEBP · 8 Mo maximum</small></>}<input id="ref-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setReference(e.target.files?.[0]||null)} hidden/></label><div className="hint"><ScanEye size={14}/> Analyse de la composition, des couleurs, de la typographie et des détails.</div></div>
-        <div className="field-block"><label>02 — VOTRE BRIEF <span>Les détails font la différence</span></label><textarea value={brief} onChange={e=>setBrief(e.target.value)} placeholder="Décrivez ce que vous souhaitez concevoir : thème, textes, format, public cible, éléments à conserver ou à modifier…"/><div className="field-bottom"><span>{brief.length} caractères</span><span>Votre intention créative</span></div></div></div>
+    <section className="hero"><div className="eyebrow"><span/> VOTRE ASSISTANT DE DIRECTION ARTISTIQUE</div><h1>Une idée. Une référence.<br/><em>Une création maîtrisée.</em></h1><p className="intro">Déposez un visuel qui vous inspire, décrivez votre projet. My Studio analyse sa direction artistique puis crée une proposition graphique qui respecte l'identité visuelle de votre référence.</p>
+      <div className="workspace"><div className="workspace-head"><div><div className="section-kicker">NOUVEAU PROJET</div><h2>Donnez vie à votre direction créative.</h2></div><span className="step">01 <b>/</b> 03</span></div>
+        <div className="form-grid"><div className="field-block"><label>01 — VISUEL DE RÉFÉRENCE <span>Obligatoire</span></label><label className="upload" htmlFor="ref-upload">{reference?<><div className="file-icon"><FileImage/></div><div className="upload-copy"><strong>{reference.name}</strong><small>{(reference.size/1024/1024).toFixed(2)} Mo · Référence ajoutée</small></div><button type="button" className="remove" onClick={e=>{e.preventDefault();setReference(null);setCreatedImage("");}}><X size={17}/></button></>:<><div className="upload-icon"><ImagePlus size={24}/></div><strong>Importer une référence</strong><small>PNG, JPG, WEBP · 8 Mo maximum</small></>}<input id="ref-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{setReference(e.target.files?.[0]||null);setCreatedImage("");}} hidden/></label><div className="hint"><ScanEye size={14}/> Analyse de la composition, des couleurs, de la typographie et des détails.</div></div>
+        <div className="field-block"><label>02 — VOTRE BRIEF <span>Les détails font la différence</span></label><textarea value={brief} onChange={e=>setBrief(e.target.value)} placeholder="Décrivez ce que vous souhaitez concevoir : thème, textes exacts, format, public cible, éléments à conserver ou à modifier…"/><div className="field-bottom"><span>{brief.length} caractères</span><span>Votre intention créative</span></div></div></div>
         <div className="options"><div className="option"><label>CATÉGORIE DU PROJET</label><select value={category} onChange={e=>setCategory(e.target.value)}><option>Affiche & publicité</option><option>Identité visuelle & logo</option><option>Flyer & dépliant</option><option>Packaging & étiquette</option><option>Réseaux sociaux</option><option>Communication événementielle</option><option>Autre création graphique</option></select></div><div className="option"><label>MÉTHODE DE TRAVAIL</label><div className="mode"><span className="mode-icon"><WandSparkles size={16}/></span><div><b>Both Auto</b><small>Analyser la référence + adapter au brief</small></div><CheckCircle2 size={17} className="check"/></div></div></div>
         <button className="start" disabled={!reference||brief.trim().length<12||loading} onClick={submit}>{loading?<><LoaderCircle className="spin" size={17}/> Analyse visuelle en cours…</>:<><Sparkles size={17}/> Analyser ma référence <ArrowUpRight size={18}/></>}</button><p className="privacy">L'analyse identifie les caractéristiques visuelles à préserver et les adaptations nécessaires.</p>
         {error&&<div className="error-box"><b>Analyse non disponible</b><span>{error}</span></div>}
-        {analysis&&<section className="analysis-result"><div className="result-head"><div><div className="section-kicker">ANALYSE TERMINÉE</div><h2>Votre direction artistique</h2></div><button className="copy-button" onClick={async()=>{await navigator.clipboard.writeText(analysis);setCopied(true);setTimeout(()=>setCopied(false),1800)}}><Copy size={15}/>{copied?"Copié":"Copier l'analyse"}</button></div><div className="analysis-text">{analysis}</div><button className="reset-button" onClick={()=>{setAnalysis("");setError("");}}><RotateCcw size={14}/> Analyser une autre référence</button></section>}
+        {analysis&&<section className="analysis-result"><div className="result-head"><div><div className="section-kicker">ANALYSE TERMINÉE</div><h2>Votre direction artistique</h2></div><button className="copy-button" onClick={async()=>{await navigator.clipboard.writeText(analysis);setCopied(true);setTimeout(()=>setCopied(false),1800)}}><Copy size={15}/>{copied?"Copié":"Copier l'analyse"}</button></div><div className="analysis-text">{analysis}</div></section>}
+        <section className="creation-panel"><div className="creation-heading"><div><div className="section-kicker">ÉTAPE SUIVANTE · CRÉATION GRAPHIQUE</div><h2>Passer de l'analyse au visuel.</h2><p>My Studio utilise votre référence et votre brief pour composer une première proposition graphique.</p></div><span className="creation-symbol"><ImageIcon size={22}/></span></div>
+          <div className="field-block adjustment-field"><label>CONSIGNES DE RETOUCHE (FACULTATIF)</label><textarea className="adjustment-input" value={adjustments} onChange={e=>setAdjustments(e.target.value)} placeholder="Ex. : remplacer uniquement les photos par les miennes, conserver exactement la disposition, réduire le contraste, changer la couleur du fond…"/></div>
+          <button className="create-button" disabled={!reference||brief.trim().length<12||creating} onClick={create}>{creating?<><LoaderCircle className="spin" size={17}/> Création du visuel en cours…</>:<><WandSparkles size={17}/> Créer ma proposition graphique <ArrowUpRight size={18}/></>}</button>
+          <p className="creation-note">La création utilise des crédits AI Gateway selon le modèle et la génération. Aucun visuel n'est généré automatiquement sans votre clic.</p>
+          {createError&&<div className="error-box"><b>Création non disponible</b><span>{createError}</span></div>}
+          {createdImage&&<div className="generated-result"><div className="result-head"><div><div className="section-kicker">PROPOSITION GÉNÉRÉE</div><h2>Votre création My Studio</h2></div><a className="download-button" href={createdImage} download="my-studio-creation.png"><Download size={15}/> Télécharger</a></div><div className="generated-frame"><img src={createdImage} alt="Proposition graphique créée par My Studio"/></div><button className="reset-button" onClick={create}><RotateCcw size={14}/> Générer une autre proposition</button></div>}
+        </section>
+        <button className="reset-button project-reset" onClick={()=>{setAnalysis("");setCreatedImage("");setError("");setCreateError("");setAdjustments("");setBrief("");setReference(null);}}> <RotateCcw size={14}/> Réinitialiser le projet</button>
       </div>
       <div className="principles"><div><span className="principle-icon"><ScanEye/></span><b>Analyser avec précision</b><p>Décrypter la structure, la hiérarchie, les couleurs, les typographies et les détails.</p></div><div><span className="principle-icon"><Layers3/></span><b>Reproduire fidèlement</b><p>Respecter l'esprit graphique et les choix de composition de la référence.</p></div><div><span className="principle-icon"><WandSparkles/></span><b>Adapter intelligemment</b><p>Intégrer votre contenu sans perdre la cohérence visuelle du modèle.</p></div></div>
     </section><footer><span>MY STUDIO © 2026</span><span>IMAGINER · ANALYSER · CRÉER</span></footer></main>;
