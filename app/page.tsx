@@ -4,7 +4,8 @@ import { supabase } from "@/lib/supabase";
 import { ArrowUpRight, Aperture, ImagePlus, Layers3, Sparkles, WandSparkles, ScanEye, FileImage, X, CheckCircle2, LoaderCircle, Copy, RotateCcw, Download, Image as ImageIcon, Save, History, Trash2 } from "lucide-react";
 
 
-type BrandAsset = { id:string; title:string; image:string; updatedAt:number };\ntype PlannedAsset = { id:string; title:string; instruction:string };
+type BrandAsset = { id:string; title:string; image:string; updatedAt:number };
+type PlannedAsset = { id:string; title:string; instruction:string };
 type SavedReference = { id:string; name:string; type:string; size:number; data:Blob; updatedAt:number };
 type SavedProject = { brandAssets?:BrandAsset[]; approvedLogoImage?:string; id:string; name:string; category:string; brief:string; analysis:string; adjustments:string; referenceData:string|Blob; referenceName?:string; createdImage:string; updatedAt:number };
 type CloudProject = {id:string;title:string;category:string;brief:string;summary:string|null;project_assets:Array<{file_name:string;storage_path:string;asset_role:string;tags:string[]}>};
@@ -44,7 +45,8 @@ async function appendReference(body:FormData,file:File){
   );
   const html=converted.value;
   const text=html
-    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"\n")
+    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi,"
+")
     .replace(/<[^>]+>/g," ")
     .replace(/&nbsp;/g," ")
     .replace(/&amp;/g,"&")
@@ -53,7 +55,10 @@ async function appendReference(body:FormData,file:File){
     .replace(/&quot;/g,'"')
     .replace(/&#39;/g,"'")
     .replace(/[ \t]+/g," ")
-    .replace(/\n{3,}/g,"\n\n")
+    .replace(/
+{3,}/g,"
+
+")
     .trim();
   const matches=[...html.matchAll(/<img[^>]+src=["'](data:image\/[^"']+)["'][^>]*>/gi)];
   const images=await Promise.all(matches.map(match=>compactImage(match[1])));
@@ -115,13 +120,16 @@ export default function Home() {
   const [activeProjectId,setActiveProjectId]=useState("");
   const [historyError,setHistoryError]=useState("");
   const [approvedLogoImage,setApprovedLogoImage]=useState("");
-  const [brandAssets,setBrandAssets]=useState<BrandAsset[]>([]);\n  const [deliverablePlan,setDeliverablePlan]=useState<PlannedAsset[]>([]);
+  const [brandAssets,setBrandAssets]=useState<BrandAsset[]>([]);
+  const [deliverablePlan,setDeliverablePlan]=useState<PlannedAsset[]>([]);
   const [brandAssetBusy,setBrandAssetBusy]=useState("");
   const [brandBatchProgress,setBrandBatchProgress]=useState("");
   const resumeStarted=useRef(false);
   const resumeAttempted=useRef("");
 
-  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"\n\nContexte extrait : "+referenceSummary:""));}if(referenceCategory)setCategory(referenceCategory);if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
+  useEffect(()=>{listProjects().then(setSavedProjects).catch(()=>setHistoryError("L’historique local n’est pas accessible sur ce navigateur."));listReferences().then(setSavedReferences).catch(()=>setHistoryError("La bibliothèque de références n’est pas accessible sur ce navigateur."));const params=new URLSearchParams(window.location.search);const cloudUrl=params.get("referenceUrl");const cloudName=params.get("referenceName")||"reference-my-studio";const referenceTitle=params.get("referenceTitle");const referenceCategory=params.get("referenceCategory");const referenceSummary=params.get("referenceSummary");if(referenceTitle){setBrief("Projet de référence sélectionné : "+referenceTitle+(referenceSummary?"
+
+Contexte extrait : "+referenceSummary:""));}if(referenceCategory)setCategory(referenceCategory);if(cloudUrl){fetch(cloudUrl).then(r=>{if(!r.ok)throw new Error("Téléchargement impossible");return r.blob();}).then(blob=>{setReference(new File([blob],cloudName,{type:blob.type||"application/octet-stream"}));setCreatedImage("");setError("");}).catch(()=>setError("La référence du tableau de bord n’a pas pu être chargée. Retournez au tableau de bord et réessayez."));window.history.replaceState({}, "", window.location.pathname);}},[]);
 
   useEffect(()=>{
     let active=true;
@@ -179,7 +187,8 @@ export default function Home() {
     setSaving(true);setHistoryError("");
     try{
       const id=activeProjectId||crypto.randomUUID();
-      const project:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
+      const project:SavedProject={id,name:brief.trim().split("
+")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now()};
       await putProject(project);setActiveProjectId(id);setSavedProjects(await listProjects());
       const cloud=await syncProjectToCloud(project);
       if(cloud.error)setHistoryError("Projet enregistré localement ; synchronisation cloud en échec : "+cloud.error);
@@ -202,7 +211,8 @@ export default function Home() {
     if(!reference)return "";
     const id=activeProjectId||crypto.randomUUID();
     setActiveProjectId(id);
-    const snapshot:SavedProject={id,name:brief.trim().split("\n")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
+    const snapshot:SavedProject={id,name:brief.trim().split("
+")[0].slice(0,64)||"Projet sans titre",category,brief,analysis,adjustments,referenceData:await fileToData(reference),referenceName:reference.name,createdImage,approvedLogoImage,brandAssets,updatedAt:Date.now(),...overrides};
     await putProject(snapshot);
     setSavedProjects(await listProjects());
     const cloud=await syncProjectToCloud(snapshot);
@@ -238,7 +248,9 @@ export default function Home() {
         body.set("referenceImages",JSON.stringify([...attached,logoData]));
         body.append("category","Identité visuelle & logo");
         body.append("brief","PROJET D'IDENTITÉ VISUELLE COMPLET — "+brief+". LIVRABLE À PRODUIRE : "+asset.title+". "+asset.instruction+" IMPORTANT : toutes les images et pages jointes proviennent du même projet de référence. Étudie-les ensemble pour retrouver le système graphique global, les constantes et les variations entre supports. Le logo joint en complément est le logo officiel validé : respecter fidèlement son dessin, ses proportions, ses couleurs et sa typographie. Décliner le projet complet, pas une image isolée.");
-        body.append("analysis",analysis+"\n\nRÉFÉRENCE GLOBALE : utiliser l'ensemble des supports et visuels du document source comme un seul corpus de direction artistique. Identifier les règles communes de marque et les appliquer au livrable demandé.");
+        body.append("analysis",analysis+"
+
+RÉFÉRENCE GLOBALE : utiliser l'ensemble des supports et visuels du document source comme un seul corpus de direction artistique. Identifier les règles communes de marque et les appliquer au livrable demandé.");
         body.append("adjustments","Le logo joint est validé et non modifiable. Ne pas se limiter au logo : conserver la cohérence avec toutes les créations du projet source (composition, palette, typographies, motifs, iconographie, rythme et ton). Chaque livrable doit être un vrai support graphique professionnel, propre, lisible et prêt à être finalisé pour impression ou publication.");
         const response=await fetch("/api/create",{method:"POST",body});
         const data=await response.json();
@@ -269,7 +281,9 @@ export default function Home() {
       body.set("referenceImages",JSON.stringify([...attached,approvedLogoImage]));
       body.append("category","Identité visuelle & logo");
       body.append("brief","IDENTITÉ DE MARQUE VALIDÉE — "+brief+". Concevoir le support suivant : "+asset.title+". "+asset.instruction+". Toutes les pages et images jointes forment un seul projet complet : étudier leurs liens et leur système graphique commun avant de concevoir le support. Utiliser le logo fourni en complément comme logo officiel, sans le modifier. Présenter un rendu professionnel de studio, réaliste et exploitable.");
-      body.append("analysis",analysis+"\n\nRÉFÉRENCE GLOBALE : exploiter tous les supports joints comme corpus de direction artistique, pas seulement le logo.");
+      body.append("analysis",analysis+"
+
+RÉFÉRENCE GLOBALE : exploiter tous les supports joints comme corpus de direction artistique, pas seulement le logo.");
       body.append("adjustments","Le logo joint est déjà validé. Ne pas le redessiner, ne pas changer ses couleurs, ses proportions ni sa typographie. Ne pas se limiter au logo : reprendre les codes communs des créations du projet source et construire un support cohérent avec l'ensemble de l'identité.");
       const response=await fetch("/api/create",{method:"POST",body});
       const data=await response.json();
