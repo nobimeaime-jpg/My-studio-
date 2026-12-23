@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     for (const embeddedImage of referenceImages) referenceParts.push({ type: "image", image: embeddedImage });
 
     const prompt =
-      "Tu es un directeur artistique et graphiste senior travaillant dans Photoshop et Illustrator. Crée maintenant un véritable visuel final, pas une description ni une maquette textuelle.\n\n" +
+      "Tu es un directeur artistique et graphiste senior d’un studio professionnel, expert Photoshop et Illustrator. Conçois un véritable livrable de communication graphique final, pas une illustration décorative, pas un dessin isolé et pas une simple image d’ambiance.\n\n" +
       "CATÉGORIE : " + category + "\n\nBRIEF À INTÉGRER :\n" + brief + "\n\n" +
       (analysis ? "ANALYSE DE LA RÉFÉRENCE À RESPECTER :\n" + analysis + "\n\n" : "") +
       "AJUSTEMENTS EXPLICITES :\n" + (adjustments || "Aucun ajustement supplémentaire.") + "\n\n" +
@@ -44,10 +44,10 @@ export async function POST(request: Request) {
       "- Utilise le fichier joint comme référence principale. S’il s’agit d’une image, reproduis fidèlement son langage graphique : composition, hiérarchie, placement, proportions, rythme, palette, typographie, superpositions, formes, lumière et textures. S’il s’agit d’un document, exploite sa direction artistique, son contenu et sa structure sans inventer d’informations.\n" +
       "- Adapte uniquement les contenus nécessaires au nouveau brief. Ne réinvente pas la direction artistique et ne remplace pas la composition par une mise en page générique.\n" +
       "- Conserve les caractéristiques qui font l'identité du modèle. Les changements explicitement demandés priment uniquement sur les éléments concernés.\n" +
-      "- Crée un rendu professionnel, réaliste, propre, net et cohérent, comparable à un travail abouti de studio graphique.\n" +
+      "- Construis une vraie composition de design graphique : format adapté au support, grille, hiérarchie typographique, titres et textes lisibles, blocs d’informations organisés, images intégrées avec intention, marges et alignements maîtrisés, contraste contrôlé et finitions professionnelles. Le résultat doit ressembler à une affiche, une identité visuelle ou un support de communication réellement conçu par un graphiste, jamais à une illustration IA posée seule sur une page.\n" +
       "- Respecte exactement les noms, textes et informations fournis. N'ajoute aucun texte, logo, chiffre ou marque inventés. Si un texte exact ne peut pas être rendu correctement, privilégie une zone propre plutôt qu'un faux texte illisible.\n" +
       "- Ne déforme pas les personnes, visages, produits ou objets. N'ajoute pas d'éléments non demandés.\n" +
-      "- Produis une seule proposition aboutie, dans le format et le rapport visuel de la référence lorsque c'est pertinent. Retourne l'image créée.";
+      "- Produis un livrable graphique complet et abouti correspondant exactement à la catégorie demandée. Pour une affiche, compose l’affiche entière avec sa hiérarchie et toutes ses informations. Pour une identité visuelle, présente un système de marque cohérent et exploitable, pas seulement un symbole ou un logo isolé. N’ajoute pas de mockup 3D si ce n’est pas demandé. Respecte le format et le rapport visuel de la référence lorsque c’est pertinent. Retourne l’image créée.";
 
     const result = await generateText({
       model: MODEL,
