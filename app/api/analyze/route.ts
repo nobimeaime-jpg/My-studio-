@@ -24,30 +24,37 @@ export async function POST(request: Request) {
   try {
     const form = await request.formData();
     const image = form.get("reference");
+    const referenceText = String(form.get("referenceText") ?? "").trim();
+    const referenceImagesRaw = String(form.get("referenceImages") ?? "[]");
+    let referenceImages: string[] = [];
+    try { const parsed = JSON.parse(referenceImagesRaw); if (Array.isArray(parsed)) referenceImages = parsed.filter((value): value is string => typeof value === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(value)).slice(0, 4); } catch { /* ignore malformed optional image list */ }
     const brief = String(form.get("brief") ?? "").trim();
     const category = String(form.get("category") ?? "Autre création graphique").trim();
 
-    if (!(image instanceof File)) {
-      return Response.json({ error: "Ajoutez un visuel de référence pour lancer son analyse." }, { status: 400 });
+    if (!(image instanceof File) && !referenceText) {
+      return Response.json({ error: "Ajoutez un visuel ou un document de référence pour lancer son analyse." }, { status: 400 });
     }
     if (!brief || brief.length < 12) {
       return Response.json({ error: "Décrivez votre projet en au moins 12 caractères." }, { status: 400 });
     }
-    const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(image.type);
-    const supportedDocument = ["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md");
-    if (!supportedImage && !supportedDocument) {
+    const supportedImage = image instanceof File && ["image/jpeg", "image/png", "image/webp"].includes(image.type);
+    const supportedDocument = image instanceof File && (["application/pdf", "text/plain", "text/markdown"].includes(image.type) || image.name.toLowerCase().endsWith(".md"));
+    if (image instanceof File && !supportedImage && !supportedDocument) {
       return Response.json({ error: "Format non pris en charge. Utilisez PNG, JPG, WEBP, PDF, TXT ou MD. Pour Word/PowerPoint, exportez d'abord le document en PDF." }, { status: 415 });
     }
-    if (image.size > 12 * 1024 * 1024) {
+    if (image instanceof File && image.size > 12 * 1024 * 1024) {
       return Response.json({ error: "Le fichier dépasse 12 Mo. Réduisez sa taille puis réessayez." }, { status: 413 });
     }
 
-    const bytes = Buffer.from(await image.arrayBuffer());
-    const referenceContent = supportedImage
-      ? { type: "image" as const, image: `data:${image.type};base64,${bytes.toString("base64")}` }
-      : image.type === "application/pdf"
-        ? { type: "file" as const, data: bytes, mediaType: "application/pdf" }
-        : { type: "text" as const, text: "\n\nCONTENU DU DOCUMENT DE RÉFÉRENCE :\n" + bytes.toString("utf8") };
+    const referenceContent: Array<any> = [];
+    if (referenceText) referenceContent.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT WORD DE RÉFÉRENCE :\n" + referenceText.slice(0, 250000) });
+    if (image instanceof File) {
+      const bytes = Buffer.from(await image.arrayBuffer());
+      if (supportedImage) referenceContent.push({ type: "image", image: `data:${image.type};base64,${bytes.toString("base64")}` });
+      else if (image.type === "application/pdf") referenceContent.push({ type: "file", data: bytes, mediaType: "application/pdf" });
+      else referenceContent.push({ type: "text", text: "\n\nCONTENU DU DOCUMENT DE RÉFÉRENCE :\n" + bytes.toString("utf8") });
+    }
+    for (const embeddedImage of referenceImages) referenceContent.push({ type: "image", image: embeddedImage });
     const { text, usage } = await generateText({
       model: MODEL,
       system: SYSTEM_PROMPT,
@@ -55,7 +62,7 @@ export async function POST(request: Request) {
         role: "user",
         content: [
           { type: "text", text: `CATÉGORIE : ${category}\n\nBRIEF DU CLIENT :\n${brief}\n\nAnalyse le fichier de référence joint (image ou document). S’il s’agit d’un document, identifie son contenu, sa structure, ses choix graphiques et les éléments à reprendre. Construis un plan de reproduction fidèle adapté à ce brief.` },
-          referenceContent,
+          ...referenceContent,
         ],
       }],
       temperature: 0.35,
