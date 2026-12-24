@@ -231,7 +231,7 @@ export default function Dashboard(){
           const categories=[...new Set(parsed.map(item=>String(item.category||"")).filter(Boolean))];
           const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
           const classification:Classification={
-            category:categories.length===1?categories[0]:categories.length>1?"Projet multi-supports":"Autre création",
+            category:categories.includes("Identité visuelle (projet complet)")?"Identité visuelle (projet complet)":categories.length===1?categories[0]:categories.length>1?"Projet multi-supports":"Autre création",
             projectTitle:String(primary.projectTitle||file.name.replace(/\.[^.]+$/,"")),
             summary:parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
             tags,visualDNA:parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000),
@@ -331,7 +331,7 @@ export default function Dashboard(){
       const parsed=results.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}}).filter(Boolean);
       const primary=parsed.find(item=>item&&typeof item==="object")||{};
       const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim().length>0);
-      const category=categories[0]||"Autre référence";
+      const category=categories.includes("Identité visuelle (projet complet)")?"Identité visuelle (projet complet)":categories.length>1?"Projet multi-supports":categories[0]||"Autre création";
       const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
       const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
       const visualDNA=parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
