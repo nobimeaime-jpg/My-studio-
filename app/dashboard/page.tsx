@@ -215,6 +215,7 @@ export default function Dashboard(){
           let imageCount=0;
           let model="gemini-3.5-flash-lite";
           for(let batchIndex=0;batchIndex<totalBatches;batchIndex++){
+            setUploadPercent(Math.round(((batchIndex+1)/Math.max(totalBatches,1))*100));
             setUploadProgress("Analyse visuelle "+(batchIndex+1)+"/"+totalBatches+" · "+file.name+" · conservation de chaque lot");
             const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:file.name,fileType:file.type||"application/octet-stream",batchIndex})});
             const result=await response.json();
@@ -228,7 +229,8 @@ export default function Dashboard(){
           }
           const parsed=partialResults.map(value=>parseBatchClassification(value));
           const primary=parsed.find(item=>item&&typeof item==="object")||{};
-          const categories=[...new Set(parsed.map(item=>String(item.category||"")).filter(Boolean))];
+          const validCategories=["Affiche événementielle","Affiche publicitaire","Affiche de formation","Affiche institutionnelle & sensibilisation","Identité visuelle (projet complet)","Carrousel réseaux sociaux","Publication réseaux sociaux","Flyer & dépliant","Logo & signature de marque","Packaging & étiquette","Brochure, catalogue & édition","Carte de visite & papeterie","Signalétique & enseigne","Présentation & portfolio","Illustration","Photographie & retouche","Projet multi-supports","Autre création"];
+          const categories=[...new Set(parsed.map(item=>String(item.category||"")).filter(value=>validCategories.includes(value)))];
           const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
           const classificationSummary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
           const classification:Classification={
@@ -317,6 +319,7 @@ export default function Dashboard(){
       for(let batchIndex=0;batchIndex<(totalBatches||1);batchIndex++){
         if(completedBatches.includes(batchIndex))continue;
         setUploadPhase("classify");
+        setUploadPercent(Math.round(((completedBatches.length+1)/Math.max(totalBatches||1,1))*100));
         setUploadProgress("Analyse du lot "+(batchIndex+1)+(totalBatches?"/"+totalBatches:"")+" · "+asset.file_name+" · reprise sans refaire les lots terminés");
         const response=await fetch("/api/classify-reference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fileUrl:signed.signedUrl,fileName:asset.file_name,fileType:asset.mime_type||"application/octet-stream",batchIndex})});
         const result=await response.json();
@@ -331,7 +334,8 @@ export default function Dashboard(){
       }
       const parsed=results.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}}).filter(Boolean);
       const primary=parsed.find(item=>item&&typeof item==="object")||{};
-      const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim().length>0);
+      const validCategories=["Affiche événementielle","Affiche publicitaire","Affiche de formation","Affiche institutionnelle & sensibilisation","Identité visuelle (projet complet)","Carrousel réseaux sociaux","Publication réseaux sociaux","Flyer & dépliant","Logo & signature de marque","Packaging & étiquette","Brochure, catalogue & édition","Carte de visite & papeterie","Signalétique & enseigne","Présentation & portfolio","Illustration","Photographie & retouche","Projet multi-supports","Autre création"];
+      const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&validCategories.includes(value));
       const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
       const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
       const category=needsProjectSplit(summary,results)?"Projet multi-supports":categories.includes("Identité visuelle (projet complet)")?"Identité visuelle (projet complet)":categories.length>1?"Projet multi-supports":categories[0]||"Autre création";
