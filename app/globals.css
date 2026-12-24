@@ -192,3 +192,6 @@
  .studio-library .dash-detected-project{padding:9px}
  .studio-dashboard .dashboard-footer{flex-direction:column;align-items:flex-start;justify-content:center;padding:12px 0}
 }
+
+/* Mobile library controls: keep long action labels inside the card. */
+@media(max-width:700px){.studio-library .dash-library-tools{width:100%;min-width:0;align-items:stretch;flex-direction:column}.studio-library .dash-library-tools>.dash-primary{width:100%;max-width:100%;min-height:44px;height:auto;padding:11px 12px;white-space:normal;line-height:1.35;text-align:center;justify-content:center;overflow-wrap:anywhere}.studio-library .dash-library-tools>select,.studio-library .dash-library-tools>.dash-search{width:100%;max-width:none;min-width:0;box-sizing:border-box}}
