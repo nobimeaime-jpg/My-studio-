@@ -123,7 +123,7 @@ export async function POST(request: Request) {
     }
     const parsedResults=analyses.map(value=>{let parsed:any=value;for(let attempt=0;attempt<3&&typeof parsed==="string";attempt++){try{parsed=JSON.parse(parsed)}catch{return {summary:String(parsed)}}}return parsed&&typeof parsed==="object"?parsed:{summary:String(parsed??"")};});
     const primary=parsedResults[0]||{};
-    const category=CATEGORIES.includes(primary.category)?primary.category:"Autre référence";
+    const category=CATEGORIES.includes(primary.category)?primary.category:"Autre création";
     const allTags=[...new Set(parsedResults.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
     const summaries=parsedResults.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+String(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": "));
     const visualDescriptions=parsedResults.map((item,index)=>"Lot "+(index+1)+" : "+String(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": "));
