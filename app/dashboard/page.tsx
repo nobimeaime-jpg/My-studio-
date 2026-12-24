@@ -8,7 +8,7 @@ import { Upload } from "tus-js-client";
 type Asset = { id:string; file_name:string; file_size:number|null; mime_type:string|null; storage_path:string; created_at:string; tags:string[]; analysis:any };
 type Project = { id:string; title:string; category:string; summary:string|null; status:string; created_at:string; selected_reference_asset_id:string|null; referenceAsset?:Asset; project_assets:Asset[] };
 type Classification = { category:string; projectTitle:string; summary:string; tags:string[]; visualDNA:string; model:string; imageCount?:number; analyzedBatches?:number; partialResults?:string[] };
-const CATEGORIES=["Toutes les catégories","Affiche événementielle","Affiche publicitaire","Affiche de formation","Identité visuelle (projet complet)","Carrousel réseaux sociaux","Publication réseaux sociaux","Flyer & dépliant","Logo & signature de marque","Packaging & étiquette","Brochure, catalogue & édition","Carte de visite & papeterie","Signalétique & enseigne","Présentation & portfolio","Illustration","Photographie & retouche","Projet multi-supports","Autre création","À classer"];
+const CATEGORIES=["Toutes les catégories","Affiche événementielle","Affiche publicitaire","Affiche de formation","Affiche institutionnelle & sensibilisation","Identité visuelle (projet complet)","Carrousel réseaux sociaux","Publication réseaux sociaux","Flyer & dépliant","Logo & signature de marque","Packaging & étiquette","Brochure, catalogue & édition","Carte de visite & papeterie","Signalétique & enseigne","Présentation & portfolio","Illustration","Photographie & retouche","Projet multi-supports","Autre création","À classer"];
 const MAX_FILE = 30 * 1024 * 1024;
 const accepted = ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
 
