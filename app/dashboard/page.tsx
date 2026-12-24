@@ -358,7 +358,7 @@ export default function Dashboard(){
 
   const reclassifyLibrary=async()=>{
     if(!user||bulkReclassifying||retryingAsset)return;
-    const queue=projects.flatMap(project=>assetsFor(project).map(asset=>({project,asset})));
+    const queue=libraryAssets.map(asset=>({asset,project:projects.find(project=>project.project_assets.some(item=>item.id===asset.id))||projects.find(project=>project.selected_reference_asset_id===asset.id)||projects[0]})).filter(item=>!!item.project);
     if(!queue.length){setError("Aucun fichier archivé à reclasser.");return;}
     setBulkReclassifying(true);setError("");
     let completed=0;
