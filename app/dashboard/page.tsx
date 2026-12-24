@@ -332,9 +332,9 @@ export default function Dashboard(){
       const parsed=results.map(value=>{try{return JSON.parse(value)}catch{return {summary:value}}}).filter(Boolean);
       const primary=parsed.find(item=>item&&typeof item==="object")||{};
       const categories=parsed.map(item=>item.category).filter((value):value is string=>typeof value==="string"&&value.trim().length>0);
-      const category=needsProjectSplit(summary,results)?"Projet multi-supports":categories.includes("Identité visuelle (projet complet)")?"Identité visuelle (projet complet)":categories.length>1?"Projet multi-supports":categories[0]||"Autre création";
       const tags=[...new Set(parsed.flatMap(item=>Array.isArray(item.tags)?item.tags.filter((tag:unknown)=>typeof tag==="string"):[]))].slice(0,30);
       const summary=parsed.map((item,index)=>"Analyse visuelle "+(index+1)+" : "+visualText(item.summary||item.visualDNA||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
+      const category=needsProjectSplit(summary,results)?"Projet multi-supports":categories.includes("Identité visuelle (projet complet)")?"Identité visuelle (projet complet)":categories.length>1?"Projet multi-supports":categories[0]||"Autre création";
       const visualDNA=parsed.map((item,index)=>"Lot "+(index+1)+" : "+visualText(item.visualDNA||item.summary||"")).filter(value=>!value.endsWith(": ")).join("\n\n").slice(0,12000);
       const classification={category,tags,summary,visualDNA,model:previous.model||"gemini-3.5-flash-lite",imageCount,analyzedBatches:totalBatches};
       const {error:updateError}=await supabase.from("project_assets").update({tags:["reference","archive",...tags],analysis:{status:"completed",...classification,completedBatches,partialResults:results,analyzedAt:new Date().toISOString()}}).eq("id",asset.id).eq("owner_id",user.id);
