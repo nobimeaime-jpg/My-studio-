@@ -52,7 +52,7 @@ ${summary}`;
     const parsed = JSON.parse(raw.replace(/^```json\s*|\s*```$/g, ""));
     const projects = Array.isArray(parsed?.projects) ? parsed.projects.filter((item: any) => item && typeof item.title === "string" && item.title.trim() && typeof item.summary === "string").map((item: any) => ({
       title: item.title.trim().slice(0, 120),
-      category: String(item.category || "Autre référence").slice(0, 100),
+      category: String(item.category || "Autre création").slice(0, 100),
       summary: item.summary.slice(0, 12000),
       tags: Array.isArray(item.tags) ? item.tags.filter((tag: unknown) => typeof tag === "string").slice(0, 20) : [],
       visualDNA: typeof item.visualDNA === "string" ? item.visualDNA.slice(0, 12000) : JSON.stringify(item.visualDNA || {}).slice(0, 12000)
