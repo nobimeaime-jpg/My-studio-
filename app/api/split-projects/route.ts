@@ -3,6 +3,9 @@ import { createClient } from "@supabase/supabase-js";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+const MODEL = "gemini-3.5-flash-lite";
+const CATEGORIES = ["Affiche événementielle","Affiche publicitaire","Affiche de formation","Affiche institutionnelle & sensibilisation","Identité visuelle (projet complet)","Carrousel réseaux sociaux","Publication réseaux sociaux","Flyer & dépliant","Logo & signature de marque","Packaging & étiquette","Brochure, catalogue & édition","Carte de visite & papeterie","Signalétique & enseigne","Présentation & portfolio","Illustration","Photographie & retouche","Projet multi-supports","Autre création"];
+
 export async function POST(request: Request) {
   try {
     const authorization=request.headers.get("authorization")||"";
@@ -40,7 +43,7 @@ ${batchNotes}
 RÉSUMÉ GLOBAL :
 ${summary}`;
 
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + encodeURIComponent(apiKey), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.15, maxOutputTokens: 10000 } }),
@@ -52,7 +55,7 @@ ${summary}`;
     const parsed = JSON.parse(raw.replace(/^```json\s*|\s*```$/g, ""));
     const projects = Array.isArray(parsed?.projects) ? parsed.projects.filter((item: any) => item && typeof item.title === "string" && item.title.trim() && typeof item.summary === "string").map((item: any) => ({
       title: item.title.trim().slice(0, 120),
-      category: String(item.category || "Autre création").slice(0, 100),
+      category: CATEGORIES.includes(String(item.category || "")) ? String(item.category) : "Autre création",
       summary: item.summary.slice(0, 12000),
       tags: Array.isArray(item.tags) ? item.tags.filter((tag: unknown) => typeof tag === "string").slice(0, 20) : [],
       visualDNA: typeof item.visualDNA === "string" ? item.visualDNA.slice(0, 12000) : JSON.stringify(item.visualDNA || {}).slice(0, 12000)
@@ -68,7 +71,7 @@ ${summary}`;
         } else unique.set(key, item);
       }
     }
-    return Response.json({ projects: [...unique.values()] });
+    return Response.json({ projects: [...unique.values()], model: MODEL });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erreur inconnue.";
     return Response.json({ error: "L'organisation des projets n'a pas abouti : " + message }, { status: 502 });
