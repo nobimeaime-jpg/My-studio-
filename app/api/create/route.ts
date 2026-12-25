@@ -62,6 +62,83 @@ export async function POST(request: Request) {
 
     parts.unshift({ text: prompt });
 
+    // fal.ai is the primary image provider when FAL_KEY is configured.
+    // All credentials and uploads remain server-side.
+    const falKey = process.env.FAL_KEY;
+    if (falKey) {
+      try {
+        const { fal } = await import("@fal-ai/client");
+        fal.config({ credentials: falKey });
+
+        const imageUrls: string[] = [];
+        let pdfUrl: string | undefined;
+
+        if (image instanceof File && image.type.startsWith("image/")) {
+          imageUrls.push(await fal.storage.upload(image));
+        } else if (image instanceof File && image.type === "application/pdf") {
+          pdfUrl = await fal.storage.upload(image);
+        }
+
+        for (const dataUrl of referenceImages.slice(0, 13)) {
+          const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+          if (!match) continue;
+          const mimeType = match[1].toLowerCase().replace("image/jpg", "image/jpeg");
+          const extension = mimeType.split("/")[1] === "jpeg" ? "jpg" : mimeType.split("/")[1];
+          const file = new File([Buffer.from(match[2], "base64")], "reference-" + imageUrls.length + "." + extension, { type: mimeType });
+          imageUrls.push(await fal.storage.upload(file));
+        }
+
+        const documentText = referenceText || (
+          image instanceof File && (image.type.startsWith("text/") || image.name.toLowerCase().endsWith(".md"))
+            ? await image.text()
+            : ""
+        );
+        const falPrompt = prompt + (documentText ? "\\n\\nCONTENU TEXTUEL DE LA RÉFÉRENCE :\\n" + documentText.slice(0, 180000) : "");
+        const editing = imageUrls.length > 0 || !!pdfUrl;
+        const endpoint = editing ? "google/nano-banana-3/edit" : "google/nano-banana-3";
+        const falInput: Record<string, unknown> = {
+          prompt: falPrompt,
+          num_images: 1,
+          resolution: "1K",
+          output_format: "png",
+          thinking_level: "medium",
+          limit_generations: true
+        };
+        if (imageUrls.length) falInput.image_urls = imageUrls.slice(0, 14);
+        if (pdfUrl) falInput.pdf_url = pdfUrl;
+
+        const falResult = await fal.subscribe(endpoint, {
+          input: falInput,
+          timeout: 55000
+        });
+        const falImage = (falResult.data as any)?.images?.[0];
+        if (!falImage?.url) {
+          return Response.json({
+            error: "fal.ai n’a retourné aucun fichier image. Aucun visuel n’a été enregistré.",
+            code: "FAL_NO_IMAGE_RETURNED"
+          }, { status: 502 });
+        }
+
+        return Response.json({
+          image: falImage.url,
+          mediaType: falImage.content_type || "image/png",
+          note: (falResult.data as any)?.description || "Visuel généré avec fal.ai.",
+          model: endpoint,
+          provider: "fal.ai"
+        });
+      } catch (falError) {
+        console.error("My Studio fal.ai image generation error:", falError);
+        const message = falError instanceof Error ? falError.message : "Erreur inconnue";
+        const billingIssue = /billing|payment|credit|balance|quota/i.test(message);
+        return Response.json({
+          error: billingIssue
+            ? "fal.ai n’a pas pu lancer la génération : vérifie le solde, les crédits ou la facturation de ton compte. Aucun visuel n’a été créé."
+            : "La génération fal.ai n’a pas abouti. Vérifie la configuration FAL_KEY et réessaie. Aucun visuel n’a été créé.",
+          code: "FAL_GENERATION_FAILED"
+        }, { status: 502 });
+      }
+    }
+
     const openAIKey = process.env.OPENAI_API_KEY;
     if (openAIKey) {
       try {
