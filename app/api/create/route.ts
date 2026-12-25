@@ -80,7 +80,7 @@ export async function POST(request: Request) {
         }
 
         for (const dataUrl of referenceImages.slice(0, 13)) {
-          const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+          const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
           if (!match) continue;
           const mimeType = match[1].toLowerCase().replace("image/jpg", "image/jpeg");
           const extension = mimeType.split("/")[1] === "jpeg" ? "jpg" : mimeType.split("/")[1];
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
             ? await image.text()
             : ""
         );
-        const falPrompt = prompt + (documentText ? "\\n\\nCONTENU TEXTUEL DE LA RÉFÉRENCE :\\n" + documentText.slice(0, 180000) : "");
+        const falPrompt = prompt + (documentText ? "\n\nCONTENU TEXTUEL DE LA RÉFÉRENCE :\n" + documentText.slice(0, 180000) : "");
         const editing = imageUrls.length > 0 || !!pdfUrl;
         const endpoint = editing ? "google/nano-banana-3/edit" : "google/nano-banana-3";
         const falInput: Record<string, unknown> = {
@@ -217,7 +217,7 @@ export async function POST(request: Request) {
     return Response.json({
       image: "data:" + mediaType + ";base64," + imageData.data,
       mediaType,
-      note: responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\\n"),
+      note: responseParts.map((part: any) => part?.text || "").filter(Boolean).join("\n"),
       model: MODEL,
       provider: "Gemini"
     });
