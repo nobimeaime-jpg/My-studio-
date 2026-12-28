@@ -162,7 +162,7 @@ export default function Home() {
       }else if(item.cloud){
         let source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||null;
         if(!source&&item.cloud.selected_reference_asset_id){
-          const {data:linkedAsset,error:linkedError}=await supabase.from("project_assets").select("file_name,storage_path,asset_role,tags,analysis").eq("id",item.cloud.selected_reference_asset_id).eq("owner_id",(await supabase.auth.getUser()).data.user?.id||"").single();
+          const {data:linkedAsset,error:linkedError}=await supabase.from("project_assets").select("file_name,storage_path,asset_role,tags,analysis").eq("id",item.cloud.selected_reference_asset_id).single();
           if(linkedError||!linkedAsset)throw linkedError||new Error("La référence source du projet n’est plus disponible.");
           source=linkedAsset;
         }
