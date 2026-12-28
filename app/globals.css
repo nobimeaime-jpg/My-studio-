@@ -257,3 +257,27 @@
   .studio-topbar{height:54px!important}
   .studio-mobile-nav{top:0!important;margin-left:-14px!important;margin-right:-14px!important}
 }
+
+/* Primary project creation action — visible immediately after the brief */
+.create-button-primary{
+  display:flex!important;
+  width:100%!important;
+  min-height:58px!important;
+  margin:22px 0 8px!important;
+  padding:16px 20px!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:12px!important;
+  border:0!important;
+  border-radius:9px!important;
+  background:#292923!important;
+  color:#fff!important;
+  font-size:14px!important;
+  font-weight:800!important;
+  letter-spacing:.35px!important;
+  box-shadow:0 8px 22px rgba(35,32,26,.13)!important;
+  cursor:pointer!important;
+}
+.create-button-primary:disabled{opacity:.48!important;cursor:not-allowed!important}
+.create-button-primary:not(:disabled):active{transform:translateY(1px)}
+.creation-launch-note{margin:0 0 18px!important;text-align:center!important}
