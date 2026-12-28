@@ -1,7 +1,7 @@
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MODEL = "gemini-3.1-flash-image";
+const MODEL = "gemini-nano-banana-3";
 
 export async function POST(request: Request) {
   try {
