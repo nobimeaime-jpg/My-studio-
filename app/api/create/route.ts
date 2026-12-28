@@ -23,7 +23,9 @@ export async function POST(request: Request) {
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
 
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
-    if (!apiKey && !process.env.OPENAI_API_KEY) return Response.json({ error: "Aucun moteur d’image n’est configuré. Ajoutez une clé API valide dans les variables Vercel." }, { status: 503 });
+    const falKey = process.env.FAL_KEY;
+    const openAIKey = process.env.OPENAI_API_KEY;
+    if (!falKey && !apiKey && !openAIKey) return Response.json({ error: "Aucun moteur d’image n’est configuré. Ajoutez FAL_KEY, GEMINI_API_KEY ou OPENAI_API_KEY dans les variables Vercel, puis redéployez." }, { status: 503 });
 
     const parts: Array<Record<string, unknown>> = [];
     if (referenceText) parts.push({ text: "CONTENU DU DOCUMENT WORD FOURNI :\n" + referenceText.slice(0, 250000) });
@@ -64,7 +66,6 @@ export async function POST(request: Request) {
 
     // fal.ai is the primary image provider when FAL_KEY is configured.
     // All credentials and uploads remain server-side.
-    const falKey = process.env.FAL_KEY;
     if (falKey) {
       try {
         const { fal } = await import("@fal-ai/client");
@@ -139,7 +140,6 @@ export async function POST(request: Request) {
       }
     }
 
-    const openAIKey = process.env.OPENAI_API_KEY;
     if (openAIKey) {
       try {
         const imageInputs: string[] = [];
