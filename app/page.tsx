@@ -160,24 +160,22 @@ export default function Home() {
       if(item.local){
         setReference(await dataToFile(item.local.referenceData,item.local.referenceName||"reference-my-studio"));selectedAnalysis=item.local.analysis||"";
       }else if(item.cloud){
-        let source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||item.cloud.project_assets[0];
+        let source=item.cloud.project_assets.find(asset=>asset.asset_role==="source"||asset.asset_role==="reference")||null;
         if(!source&&item.cloud.selected_reference_asset_id){
-          const {data:linkedAsset,error:linkedError}=await supabase.from("project_assets").select("file_name,storage_path,asset_role,tags,analysis").eq("id",item.cloud.selected_reference_asset_id).single();
+          const {data:linkedAsset,error:linkedError}=await supabase.from("project_assets").select("file_name,storage_path,asset_role,tags,analysis").eq("id",item.cloud.selected_reference_asset_id).eq("owner_id",(await supabase.auth.getUser()).data.user?.id||"").single();
           if(linkedError||!linkedAsset)throw linkedError||new Error("La référence source du projet n’est plus disponible.");
           source=linkedAsset;
         }
-        if(!source)throw new Error("Aucun fichier de référence n’est associé à ce projet.");
+        if(!source)source=item.cloud.project_assets.find(asset=>asset.asset_role==="inspiration"||asset.asset_role==="guide")||null;
+        if(!source)throw new Error("Aucun fichier source ou de référence n’est associé à ce projet.");
         const batchContext=item.cloud.project_assets.map(asset=>asset.analysis?.visualDNA||asset.analysis?.summary||"").filter(Boolean).join("\n\n");
         selectedAnalysis=[item.cloud.summary,batchContext].filter(Boolean).join("\n\n").slice(0,24000);
-        if(selectedAnalysis){setReference(new File([selectedAnalysis],item.cloud.title.replace(/[^a-zA-Z0-9._-]+/g,"-")+".txt",{type:"text/plain"}));}
-        else{
-          const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
-          if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
-          const response=await fetch(data.signedUrl);
-          if(!response.ok)throw new Error("Le fichier de référence n’a pas pu être téléchargé.");
-          const blob=await response.blob();
-          setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
-        }
+        const {data,error:signedError}=await supabase.storage.from("studio-assets").createSignedUrl(source.storage_path,300);
+        if(signedError||!data?.signedUrl)throw signedError||new Error("Lien cloud indisponible.");
+        const response=await fetch(data.signedUrl);
+        if(!response.ok)throw new Error("Le fichier de référence n’a pas pu être téléchargé.");
+        const blob=await response.blob();
+        setReference(new File([blob],source.file_name,{type:blob.type||"application/octet-stream"}));
       }
       setActiveProjectId("");setCreatedImage("");setAnalysis(selectedAnalysis);setApprovedLogoImage("");setBrandAssets([]);
       setHistoryError("Projet ancien sélectionné comme référence. Ton nouveau brief a été conservé.");
