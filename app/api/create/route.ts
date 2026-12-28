@@ -128,12 +128,18 @@ export async function POST(request: Request) {
         });
       } catch (falError) {
         console.error("My Studio fal.ai image generation error:", falError);
-        const message = falError instanceof Error ? falError.message : "Erreur inconnue";
+        const rawMessage = falError instanceof Error ? falError.message : "Erreur inconnue";
+        const message = rawMessage.replaceAll(falKey, "[clé masquée]").slice(0, 260);
         const billingIssue = /billing|payment|credit|balance|quota/i.test(message);
+        console.error("My Studio fal.ai diagnostic:", {
+          name: falError instanceof Error ? falError.name : "UnknownError",
+          message,
+          status: (falError as any)?.status ?? (falError as any)?.response?.status ?? null
+        });
         return Response.json({
           error: billingIssue
-            ? "fal.ai n’a pas pu lancer la génération : vérifie le solde, les crédits ou la facturation de ton compte. Aucun visuel n’a été créé."
-            : "La génération fal.ai n’a pas abouti. Vérifie la configuration FAL_KEY et réessaie. Aucun visuel n’a été créé.",
+            ? "fal.ai n’a pas pu lancer la génération : vérifie le solde, les crédits ou la facturation de ton compte. Aucun visuel n’a été créé. Détail : " + message
+            : "La génération fal.ai n’a pas abouti. Détail technique : " + message + ". Aucun visuel n’a été créé.",
           code: "FAL_GENERATION_FAILED"
         }, { status: 502 });
       }
