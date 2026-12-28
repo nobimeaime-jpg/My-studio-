@@ -19,7 +19,6 @@ export async function POST(request: Request) {
     const analysis = String(form.get("analysis") ?? "").trim();
     const adjustments = String(form.get("adjustments") ?? "").trim();
 
-    if (!(image instanceof File) && !referenceText && referenceImages.length === 0) return Response.json({ error: "Ajoutez d'abord votre visuel ou document de référence." }, { status: 400 });
     if (!brief || brief.length < 12) return Response.json({ error: "Votre brief doit contenir au moins 12 caractères." }, { status: 400 });
 
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMIN_KEY_API;
